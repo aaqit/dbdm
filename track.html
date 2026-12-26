@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Demand Track - Donation Box</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root{--bg:#f4f7fb;--card:#fff;--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--primary:#0f766e;--primary2:#115e59;--danger:#dc2626;--ok:#16a34a;--warn:#d97706}
+    *{box-sizing:border-box} body{margin:0;font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:linear-gradient(180deg,#eef7f6 0%,var(--bg) 180px);color:var(--text)}
+    .wrap{max-width:980px;margin:0 auto;padding:24px 16px 40px}
+    .hero{background:linear-gradient(135deg,#0f766e,#134e4a);color:#fff;border-radius:20px;padding:24px 22px;box-shadow:0 10px 30px rgba(15,118,110,.18);margin-bottom:18px}
+    .hero h1{margin:0;font-size:28px;letter-spacing:-.02em}.hero p{margin:6px 0 0;opacity:.9}
+    .card{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 4px 14px rgba(15,23,42,.04);padding:18px;margin-bottom:14px}
+    .search{display:flex;gap:10px;flex-wrap:wrap}.search input{flex:1;min-width:220px;padding:13px 14px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;font-size:15px}
+    .btn{padding:12px 18px;border:0;border-radius:10px;background:var(--primary);color:#fff;font:inherit;font-weight:700;cursor:pointer}.btn:hover{background:var(--primary2)} .btn.secondary{background:#e2e8f0;color:#0f172a}
+    .muted{color:var(--muted)} .status{display:inline-block;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:800}
+    .s-COMPLETED,.s-CLEARED{background:#dcfce7;color:#166534}.s-PARTIAL{background:#dbeafe;color:#1d4ed8}.s-PENDING{background:#fef3c7;color:#92400e}.s-CLOSED{background:#475569;color:#fff}
+    .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px} .kpi{padding:14px;border:1px solid var(--line);border-radius:12px;background:#fafcff}.kpi .l{font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase}.kpi .v{font-size:24px;font-weight:800;margin-top:6px}
+    table{width:100%;border-collapse:collapse} th,td{padding:10px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:14px;vertical-align:top} th{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+    .section-title{font-size:16px;font-weight:800;margin:0 0 12px} .pill{display:inline-block;padding:4px 8px;border-radius:8px;background:#f1f5f9;font-size:12px;color:#334155}
+    .empty{padding:28px;text-align:center;color:var(--muted);border:1px dashed #cbd5e1;border-radius:12px;background:#fafcff}
+    .err{padding:12px 14px;border-radius:10px;background:#fef2f2;color:#991b1b;border:1px solid #fecaca;margin-top:10px}
+    .ok{padding:12px 14px;border-radius:10px;background:#f0fdf4;color:#166534;border:1px solid #bbf7d0;margin-top:10px}
+    textarea{width:100%;min-height:90px;padding:12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;resize:vertical}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.spacer{height:8px}
+    .reply-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    @media(max-width:700px){.reply-grid{grid-template-columns:1fr}}
+    @media(max-width:800px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.hero h1{font-size:24px}}
+    @media(max-width:480px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <h1>Demand Tracking</h1>
+      <p>Demand number daalein aur dispatch / bill / item ki details dekhein. (View only)</p>
+    </div>
+    <div class="card">
+      <div class="section-title">Demand Search</div>
+      <div class="search">
+        <input id="q" placeholder="Demand No. (jaise D-2026-0001)" />
+        <button class="btn" id="btn-search">Search</button>
+        <button class="btn secondary" id="btn-copy" style="display:none">Copy Link</button>
+      </div>
+      <div id="msg" class="muted" style="margin-top:10px">Demand number daal kar search karein.</div>
+    </div>
+    <div id="result"></div>
+  </div>
+
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="js/firebase-config.js"></script>
+  <script>
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.database();
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    const num = (n) => Number(n||0).toLocaleString('en-IN');
+    const fmtDate = (v) => { if(!v) return '-'; const d=new Date(v); if(isNaN(d.getTime())) return esc(v); return d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}); };
+    let current = null;
+
+    function setMsg(html, cls){ const el=$('msg'); el.className = cls||'muted'; el.innerHTML = html; }
+
+    function authReady(){
+      return new Promise((resolve) => {
+        const off = auth.onAuthStateChanged((u) => { off(); resolve(u); });
+      });
+    }
+
+    async function ensureAuth(){
+      await authReady();
+      if (auth.currentUser) return auth.currentUser;
+      try {
+        const cred = await auth.signInAnonymously();
+        return cred.user;
+      } catch(e) {
+        console.warn('anon auth failed', e);
+        throw new Error('Is link ke liye Firebase Anonymous login ON karna hoga. Firebase Console > Authentication > Sign-in method > Anonymous = Enable. (Rules bhi publish honi chahiye)');
+      }
+    }
+
+    async function isAdminUser(){
+      await authReady();
+      const u = auth.currentUser;
+      if (!u || u.isAnonymous) return { admin:false, by:'' };
+      try {
+        const s = await db.ref('users/' + u.uid + '/role').once('value');
+        const role = String(s.val() || '').toLowerCase();
+        return { admin: (role === 'admin' || role === 'accountant'), by: u.email || u.displayName || 'Admin' };
+      } catch(_) { return { admin:false, by:'' }; }
+    }
+
+    function normalizeDemand(d, id){
+      d = d || {};
+      const deliveries = Array.isArray(d.deliveries) ? d.deliveries : Object.values(d.deliveries||{});
+      const deliveredQty = deliveries.reduce((a,x)=>a + Number(x.qty||0), 0);
+      const demandQty = Number(d.demandQty || d.quantity || 0);
+      const restQty = Math.max(0, demandQty - deliveredQty);
+      let status = 'PENDING';
+      if (demandQty > 0 && deliveredQty >= demandQty) status = 'COMPLETED';
+      else if (deliveredQty > 0) status = 'PARTIAL';
+      if (d.closedManually) status = 'CLOSED';
+      return Object.assign({id: d.id || id}, d, {deliveries, deliveredQty, demandQty, restQty, status});
+    }
+
+    function renderDemand(d, viewerRemark, adminInfo){
+      const items = Array.isArray(d.items) && d.items.length ? d.items : [{itemType:d.itemType||'-', itemName:d.itemName||'-', demandQty:d.demandQty||0}];
+      const deliveries = (d.deliveries||[]).slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+      const statusCls = 's-' + esc(d.status);
+      const billHtml = d.billAttachment && d.billAttachment.dataUrl
+        ? (d.billAttachment.isImage
+          ? '<div><div class="muted" style="margin-bottom:8px">'+esc(d.billAttachment.name||'Bill')+'</div><img src="'+d.billAttachment.dataUrl+'" alt="Bill" style="max-width:100%;border:1px solid var(--line);border-radius:10px"/></div>'
+          : '<div class="row"><span class="pill">'+esc(d.billAttachment.name||'Bill attachment')+'</span><a class="btn secondary" href="'+d.billAttachment.dataUrl+'" download="'+esc(d.billAttachment.name||'bill')+'" target="_blank">Download / Open</a></div>')
+        : '<div class="empty">Bill attach nahi hai.</div>';
+      const vrText = (viewerRemark && viewerRemark.text) ? viewerRemark.text : '';
+      const arText = (viewerRemark && viewerRemark.adminReply) ? viewerRemark.adminReply : '';
+      const viewerBox = '<div>'
+        + '<div class="section-title" style="font-size:14px">Viewer Remark</div>'
+        + (vrText
+          ? '<div class="ok" style="margin:0"><b>'+esc(viewerRemark.text)+'</b><div class="muted" style="margin-top:4px;font-size:12px">'+(viewerRemark.by?esc(viewerRemark.by)+' · ':'')+fmtDate(viewerRemark.at)+'</div></div>'
+          : '<div class="muted" style="font-size:13px">Abhi viewer ne koi remark nahi likha.</div>')
+        + '</div>';
+      const replyBox = adminInfo && adminInfo.admin
+        ? '<div><div class="section-title" style="font-size:14px">&#128172; Admin Reply (viewer remark ke samne)</div>'
+          + '<textarea id="admin-reply" placeholder="Admin jawab likhein...">'+esc(arText)+'</textarea>'
+          + '<div class="spacer"></div><div class="row"><button class="btn" id="btn-save-reply">Save Admin Reply</button><span id="reply-msg" class="muted"></span></div></div>'
+        : (arText
+          ? '<div><div class="section-title" style="font-size:14px">&#128172; Admin Reply</div><div class="ok" style="margin:0"><b>'+esc(arText)+'</b><div class="muted" style="margin-top:4px;font-size:12px">'+(viewerRemark.adminReplyBy?esc(viewerRemark.adminReplyBy)+' · ':'')+fmtDate(viewerRemark.adminReplyAt)+'</div></div></div>'
+          : '<div><div class="section-title" style="font-size:14px">&#128172; Admin Reply</div><div class="muted" style="font-size:13px">Admin ne abhi jawab nahi diya.</div></div>');
+      const remarkBlock = '<div class="reply-grid" style="margin-bottom:12px">' + viewerBox + replyBox + '</div>';
+      $('result').innerHTML = ''
+        + '<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start">'
+        + '<div><div class="muted" style="font-size:12px;font-weight:700;text-transform:uppercase">Demand Details</div>'
+        + '<h2 style="margin:4px 0 6px;font-size:26px">'+esc(d.id)+'</h2>'
+        + '<div class="muted">'+esc(d.division||'-')+(d.region?' · '+esc(d.region):'')+(d.district?' · '+esc(d.district):'')+'</div></div>'
+        + '<div style="text-align:right"><span class="status '+statusCls+'">'+esc(d.status)+'</span>'
+        + '<div class="muted" style="margin-top:8px;font-size:12px">Updated: '+fmtDate(d.updatedAt || d.createdAt)+'</div></div></div></div>'
+        + '<div class="grid" style="margin-bottom:14px">'
+        + '<div class="kpi"><div class="l">Demand Qty</div><div class="v">'+num(d.demandQty)+'</div></div>'
+        + '<div class="kpi"><div class="l">Dispatched</div><div class="v" style="color:var(--primary)">'+num(d.deliveredQty)+'</div></div>'
+        + '<div class="kpi"><div class="l">Remaining</div><div class="v" style="color:'+(d.restQty>0?'var(--warn)':'var(--ok)')+'">'+num(d.restQty)+'</div></div>'
+        + '<div class="kpi"><div class="l">Bill</div><div class="v" style="font-size:16px">'+(d.hasBill ? '<span style="color:var(--ok)">Attached</span>' : '<span style="color:var(--muted)">No Bill</span>')+'</div><div class="muted" style="font-size:12px;margin-top:4px">'+esc(d.invoiceNo||'')+'</div></div>'
+        + '</div>'
+        + '<div class="card"><div class="section-title">Demand Info</div><table><tbody>'
+        + '<tr><th style="width:220px">Demand By</th><td>'+esc(d.demandBy||'-')+'</td></tr>'
+        + '<tr><th>Contact Person</th><td>'+esc(d.contactPerson||'-')+'</td></tr>'
+        + '<tr><th>Address</th><td>'+esc(d.address||'-')+'</td></tr>'
+        + '<tr><th>Vendor</th><td>'+esc(d.vendor||'-')+'</td></tr>'
+        + '<tr><th>Demand Date</th><td>'+fmtDate(d.demandDate)+'</td></tr>'
+        + '<tr><th>Expected Delivery</th><td>'+fmtDate(d.expectedDeliveryDate)+'</td></tr>'
+        + '<tr><th>Admin Remark</th><td>'+esc(d.remarks||'-')+'</td></tr>'
+        + '<tr><th>Close Remark</th><td>'+esc(d.closeRemark||'-')+'</td></tr>'
+        + (Array.isArray(d.closeItems) && d.closeItems.length
+          ? '<tr><th>Close Items / Qty</th><td>'+d.closeItems.map((x)=>esc(x.itemName)+' ('+num(x.closeQty)+')').join(', ')+'</td></tr>'
+          : '')
+        + '</tbody></table></div>'
+        + '<div class="card"><div class="section-title">Items</div><table><thead><tr><th>#</th><th>Item Type</th><th>Item Name</th><th>Qty</th></tr></thead><tbody>'
+        + items.map((it,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(it.itemType||'-')+'</td><td>'+esc(it.itemName||'-')+'</td><td>'+num(it.demandQty||0)+'</td></tr>').join('')
+        + '</tbody></table></div>'
+        + '<div class="card"><div class="section-title">Dispatch / Delivery History</div>'
+        + (deliveries.length
+          ? '<table><thead><tr><th>#</th><th>Date</th><th>Item</th><th>Qty</th><th>Challan</th><th>Receiver</th><th>Note</th></tr></thead><tbody>'
+            + deliveries.map((x,i)=>'<tr><td>'+(i+1)+'</td><td>'+fmtDate(x.date)+'</td><td>'+esc(x.itemName || d.itemName || '-')+'</td><td>'+num(x.qty)+'</td><td>'+esc(x.challanNo||'-')+'</td><td>'+esc(x.receiver||'-')+'</td><td>'+esc(x.note||'-')+'</td></tr>').join('')
+            + '</tbody></table>'
+          : '<div class="empty">Abhi tak koi dispatch entry nahi hai.</div>')
+        + '</div>'
+        + '<div class="card"><div class="section-title">Bill / Dispatch Proof</div>'+billHtml+'</div>'
+        + '<div class="card"><div class="section-title">Viewer Remark & Admin Reply</div>'
+        + '<div class="muted" style="margin-bottom:8px">Viewer remark likh sakta hai; Admin uske samne reply likh sakta hai. Dono save ho kar dono taraf dikhenge.</div>'
+        + remarkBlock
+        + '<div style="border-top:1px solid var(--line);padding-top:12px">'
+        + '<div class="muted" style="margin-bottom:6px;font-size:13px">Viewer / public remark:</div>'
+        + '<textarea id="viewer-remark" placeholder="Yahan remark likhein...">'+esc(vrText)+'</textarea>'
+        + '<div class="spacer"></div><div class="row"><button class="btn" id="btn-save-remark">Save Remark</button><span id="remark-msg" class="muted"></span></div>'
+        + '</div></div>';
+
+      $('btn-save-remark').onclick = saveRemark;
+      if (adminInfo && adminInfo.admin) $('btn-save-reply').onclick = saveAdminReply;
+    }
+
+    async function saveAdminReply(){
+      if(!current) return;
+      const reply = $('admin-reply').value.trim();
+      $('reply-msg').textContent = 'Saving...';
+      try {
+        await ensureAuth();
+        const s = await db.ref('demandViewerRemarks/' + current.id).once('value').catch(() => ({ val: () => null }));
+        const old = s.val() || {};
+        const now = new Date().toISOString();
+        const payload = Object.assign({}, old, {
+          text: old.text || '',
+          at: old.at || now,
+          by: old.by || 'Viewer',
+          demandId: current.id,
+          adminReply: reply,
+          adminReplyAt: reply ? now : '',
+          adminReplyBy: reply ? (auth.currentUser && (auth.currentUser.email || 'Admin')) || 'Admin' : ''
+        });
+        await db.ref('demandViewerRemarks/' + current.id).set(payload);
+        const ai = await isAdminUser();
+        renderDemand(current, payload, ai);
+        if ($('reply-msg')) $('reply-msg').innerHTML = '<span style="color:#166534">Admin reply save ho gaya.</span>';
+      } catch(e) {
+        console.error(e);
+        $('reply-msg').innerHTML = '<span style="color:#b91c1c">Save nahi hua: '+esc(e.message||e)+'</span>';
+      }
+    }
+
+    async function saveRemark(){
+      if(!current) return;
+      const text = $('viewer-remark').value.trim();
+      if(!text){ $('remark-msg').innerHTML = '<span style="color:#b91c1c">Remark likhein.</span>'; return; }
+      $('remark-msg').textContent = 'Saving...';
+      try {
+        await ensureAuth();
+        const s = await db.ref('demandViewerRemarks/' + current.id).once('value').catch(() => ({ val: () => null }));
+        const old = s.val() || {};
+        const payload = Object.assign({}, old, { text, at: new Date().toISOString(), by: old.by || 'Viewer', demandId: current.id });
+        await db.ref('demandViewerRemarks/' + current.id).set(payload);
+        renderDemand(current, payload, await isAdminUser());
+        if ($('remark-msg')) $('remark-msg').innerHTML = '<span style="color:#166534">Remark save ho gaya.</span>';
+      } catch(e) {
+        console.error(e);
+        $('remark-msg').innerHTML = '<span style="color:#b91c1c">Save nahi hua: '+esc(e.message||e)+'</span><div class="muted" style="margin-top:6px;font-size:12px">Agar permission error aaye to Firebase rules me demandViewerRemarks public write allow karna hoga.</div>';
+      }
+    }
+
+    async function search(){
+      const q = $('q').value.trim();
+      if(!q){ setMsg('Demand number daalein.', 'err'); return; }
+      setMsg('Search ho raha hai...');
+      $('result').innerHTML = '';
+      $('btn-copy').style.display = 'none';
+      try {
+        await ensureAuth();
+        let id = q;
+        let snap = await db.ref('demands/' + id).get();
+        if(!snap.exists()){
+          id = q.toUpperCase();
+          snap = await db.ref('demands/' + id).get();
+        }
+        if(!snap.exists()){
+          const all = await db.ref('demands').get();
+          const val = all.val() || {};
+          const foundKey = Object.keys(val).find(k => String(k).toLowerCase() === q.toLowerCase() || String((val[k]||{}).id||'').toLowerCase() === q.toLowerCase());
+          if(foundKey){ id = foundKey; snap = await db.ref('demands/' + foundKey); }
+        }
+        if(!snap.exists()){ setMsg('Demand nahi mila. Demand number check karein.', 'err'); return; }
+        const d = normalizeDemand(snap.val(), id);
+        current = d;
+        const adminInfo = await isAdminUser();
+        let viewerRemark = null;
+        try { const r = await db.ref('demandViewerRemarks/' + d.id).get(); viewerRemark = r.exists() ? r.val() : null; } catch(_){ viewerRemark = null; }
+        renderDemand(d, viewerRemark, adminInfo);
+        setMsg('Demand mil gaya.', 'ok');
+        $('btn-copy').style.display = '';
+        const url = new URL(location.href);
+        url.searchParams.set('id', d.id);
+        history.replaceState(null,'',url.toString());
+      } catch(e) {
+        console.error(e);
+        setMsg(esc(e.message || String(e)), 'err');
+      }
+    }
+
+    $('btn-search').onclick = search;
+    $('q').addEventListener('keydown', (e)=>{ if(e.key==='Enter') search(); });
+    $('btn-copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(location.href); setMsg('Link copy ho gaya.', 'ok'); }
+      catch(_) { prompt('Copy link:', location.href); }
+    };
+
+    (function initFromUrl(){
+      const id = new URL(location.href).searchParams.get('id');
+      if(id){ $('q').value = id; search(); }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+{
+  "rules": {
+    "users": {
+      ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')",
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
+        "lastLoginAt": {
+          ".write": "auth != null && auth.uid === $uid"
+        }
+      }
+    },
+    "demands": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
+    "masters": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
+    "settings": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
+    "logs": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    },
+    "demandViewerRemarks": {
+      ".read": "auth != null",
+      "$demandId": {
+        ".write": "auth != null",
+        ".validate": "newData.hasChildren(['text','at','demandId'])"
+      }
+    }
+  }
+}
