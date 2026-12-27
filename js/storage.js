@@ -324,6 +324,7 @@ window.DBM = window.DBM || {};
         };
         await db.ref("demands/" + id).set(record);
         Store.state.demands.push(record);
+        let notificationWarning = "";
         const notificationId = "NOT-" + Date.now();
         const notification = {
           id: notificationId,
@@ -335,8 +336,12 @@ window.DBM = window.DBM || {};
           createdAt: now,
           readBy: {}
         };
-        await db.ref("notifications/" + notificationId).set(notification);
-        Store.state.notifications = [notification].concat(Store.state.notifications || []);
+        try {
+          await db.ref("notifications/" + notificationId).set(notification);
+          Store.state.notifications = [notification].concat(Store.state.notifications || []);
+        } catch (e) {
+          notificationWarning = "Demand created, but approval notification failed: " + (e.message || e);
+        }
 
         if (body.saveToAddressBook && (record.billingAddress || record.shippingAddress)) {
           const m = Store.state.masters;
@@ -359,7 +364,7 @@ window.DBM = window.DBM || {};
           }
         }
         await Store.log("NEW_DEMAND", "Created " + id + " (" + record.division + " - " + items.map((i)=>i.itemName+" x "+i.demandQty).join(", ") + ")");
-        return { demand: record };
+        return { demand: record, warning: notificationWarning };
       }
 
       const demMatch = path.match(/^\/api\/demands\/([^/]+)$/);
@@ -587,6 +592,14 @@ window.DBM = window.DBM || {};
           closeItems.forEach((x) => {
             closeByItem[x.itemName] = (closeByItem[x.itemName] || 0) + x.closeQty;
           });
+          const demandItemNames = demandItems.map((x) => x.itemName);
+          const extraItem = closeItems.find((x) => !demandItemNames.includes(x.itemName));
+          if (extraItem) throw new Error(`${extraItem.itemName} demand item nahi hai.`);
+          const missingItem = demandItems.find((item) => {
+            const remaining = Math.max(0, (Number(item.demandQty) || 0) - (deliveredByItem[item.itemName] || 0));
+            return remaining > 0 && !closeByItem[item.itemName];
+          });
+          if (missingItem) throw new Error(`${missingItem.itemName} ki close qty zaroori hai.`);
           const invalid = demandItems.find((item) => {
             const remaining = Math.max(0, (Number(item.demandQty) || 0) - (deliveredByItem[item.itemName] || 0));
             return (closeByItem[item.itemName] || 0) > remaining;
@@ -731,27 +744,12 @@ window.DBM = window.DBM || {};
         const role = ["admin", "accountant", "region"].includes(body.role) ? body.role : "";
         const region = role === "region" ? String(body.region || "").trim() : null;
         const password = String(body.password || "");
-        const adminPassword = String(body.adminPassword || "");
         if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new Error("Sahi email address daalein.");
         if (!fullName || !role || password.length < 6) {
           throw new Error("Full name, valid role, aur password (min 6 chars) zaroori hain.");
         }
-        if (!adminPassword) {
-          throw new Error("Current admin password zaroori hai.");
-        }
         if (role === "region" && !(Store.state.masters.regions || {})[region]) {
           throw new Error("Please assign a valid Region.");
-        }
-
-        const currentAdmin = auth.currentUser;
-        if (!currentAdmin || !currentAdmin.email) {
-          throw new Error("Admin session nahi mila. Dobara login karein.");
-        }
-        try {
-          const credential = firebase.auth.EmailAuthProvider.credential(currentAdmin.email, adminPassword);
-          await currentAdmin.reauthenticateWithCredential(credential);
-        } catch (e) {
-          throw new Error("Admin password galat hai.");
         }
 
         const secAuth = getSecondaryAuth();

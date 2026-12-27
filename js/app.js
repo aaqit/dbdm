@@ -354,7 +354,6 @@
         </div>
         <div style="font-weight:700;margin-bottom:8px">Items & Close Qty</div>
         <div id="cd-items"></div>
-        <div style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" id="cd-add-item">+ Item Add karein</button></div>
         <div class="form-field" style="margin-top:16px">
           <label>Close Remark <span style="color:var(--danger)">*</span></label>
           <textarea id="cd-remark" class="form-input" rows="3" placeholder="Close karne ka reason / remark likhein...">${esc(d.closeRemark || "")}</textarea>
@@ -376,8 +375,8 @@
       const names = (m.itemTypes && m.itemTypes[initType]) || [];
       const nameOpts = names.map((n) => '<option value="' + esc(n) + '"' + ((it && it.itemName) === n ? " selected" : "") + ">" + esc(n) + "</option>").join("");
       row.innerHTML =
-        '<label class="field" style="margin:0"><span>Item Type</span><select class="form-select cd-type">' + typeOpts + "</select></label>" +
-        '<label class="field" style="margin:0"><span>Item Name</span><select class="form-select cd-name">' + nameOpts + "</select></label>" +
+        '<label class="field" style="margin:0"><span>Item Type</span><select class="form-select cd-type" disabled>' + typeOpts + "</select></label>" +
+        '<label class="field" style="margin:0"><span>Item Name</span><select class="form-select cd-name" disabled>' + nameOpts + "</select></label>" +
         '<label class="field" style="margin:0"><span>Close Qty</span><input type="number" min="1" class="form-input cd-qty" value="' + (it && it.closeQty ? it.closeQty : "") + '" placeholder="Qty" /></label>' +
         '<button type="button" class="btn btn-ghost btn-sm cd-remove" title="Remove">?</button>';
       const typeSel = row.querySelector(".cd-type");
@@ -399,7 +398,6 @@
       wrap.appendChild(row);
     }
     items.forEach(addRow);
-    document.getElementById("cd-add-item").onclick = () => addRow({ itemType: itemTypes[0] || "BOX", itemName: ((m.itemTypes && m.itemTypes[itemTypes[0] || "BOX"]) || [])[0] || "", closeQty: "" });
 
     document.getElementById("m-cancel").onclick = closeModal;
     document.getElementById("m-save").onclick = async () => {
@@ -415,6 +413,11 @@
       closeItems.forEach((x) => {
         requestedByItem[x.itemName] = (requestedByItem[x.itemName] || 0) + x.closeQty;
       });
+      const demandItemNames = items.map((x) => x.itemName);
+      const extraItem = closeItems.find((x) => !demandItemNames.includes(x.itemName));
+      if (extraItem) return toast(`${extraItem.itemName} demand item nahi hai.`, "warn");
+      const missingItem = items.find((x) => x.closeQty > 0 && !requestedByItem[x.itemName]);
+      if (missingItem) return toast(`${missingItem.itemName} ki close qty daalein.`, "warn");
       const invalid = items.find((it) => (requestedByItem[it.itemName] || 0) > it.closeQty);
       if (invalid) {
         return toast(`${invalid.itemName} close qty remaining qty (${num(invalid.closeQty)}) se zyada hai.`, "warn");
@@ -693,7 +696,8 @@
             toast(`Updated ${existing.id}`);
           } else {
             const res = await API.request("POST", "/api/demands", payload);
-            toast(`Created Demand ${res.demand.id}`);
+            if (res.warning) toast(res.warning, "warn");
+            else toast(`Created Demand ${res.demand.id}`);
           }
           closeModal();
           await syncAndRender();
@@ -744,13 +748,26 @@
       }, 0);
     }
 
+    function itemDemandQty(itemName) {
+      const item = demandItems.find((x) => x.itemName === itemName);
+      return item ? Math.max(0, Number(item.demandQty) || 0) : 0;
+    }
+
     function paint() {
+      if (demandItems.length === 1) {
+        draft.forEach((row) => {
+          if (!row.itemName) row.itemName = demandItems[0].itemName;
+        });
+      }
       const delivered = draft.reduce((a, x) => a + Math.max(0, Number(x.qty) || 0), 0);
       const rest = Math.max(0, d.demandQty - delivered);
       const over = delivered > d.demandQty;
 
       const items = demandItems;
-      const itemsHtml = items.map((it) => '<span class="badge badge-info" style="margin:2px 4px 2px 0">'+esc(it.itemName)+' ('+esc(it.itemType)+') x '+num(it.demandQty)+'</span>').join('');
+      const itemsHtml = items.map((it) => {
+        const remaining = Math.max(0, Number(it.demandQty || 0) - itemDeliveredQty(it.itemName));
+        return '<span class="badge badge-info" style="margin:2px 4px 2px 0">'+esc(it.itemName)+' ('+esc(it.itemType)+') • Remaining '+num(remaining)+'</span>';
+      }).join('');
       const bodyHtml = `
         <div class="delivery-summary-strip">
           <div><span>Demand ID</span><strong style="font-size:15px;font-family:var(--mono)">${esc(d.id)}</strong></div>
@@ -777,11 +794,11 @@
             draft.map((row, idx) => `
               <div class="delivery-row" data-idx="${idx}">
                 <div class="form-field" style="grid-column: span 2">
-                  <label>Item (for this dispatch)</label>
-                  <select class="form-input del-f" data-field="itemName" required>
-                    <option value="">-- Select Item --</option>
-                    ${items.map((it)=>'<option value="'+esc(it.itemName)+'"'+(row.itemName===it.itemName?' selected':'')+'>'+esc(it.itemName)+' ('+esc(it.itemType)+')</option>').join('')}
-                  </select>
+                  <label>Item</label>
+                  <div class="form-input" style="display:flex;align-items:center;background:var(--surface-alt);font-weight:700">
+                    ${esc(row.itemName || "Item missing")}
+                  </div>
+                  <span class="form-hint">Remaining: ${num(Math.max(0, itemDemandQty(row.itemName) - itemDeliveredQty(row.itemName)))}</span>
                 </div>
                 <div class="form-field">
                   <label>Delivery Date ${!row.deliveryDate ? `<span style="color:var(--warn)">(Recommended!)</span>` : ""}</label>
@@ -889,18 +906,22 @@
 
       const addBtn = document.getElementById("del-add-split");
       if (addBtn) addBtn.onclick = () => {
-        const remain = Math.max(0, d.demandQty - draft.reduce((a, x) => a + Math.max(0, Number(x.qty) || 0), 0));
-        draft.push({
-          id: "DEL-" + Date.now(),
-          itemName: demandItems.length === 1 ? demandItems[0].itemName : "",
-          deliveryDate: Utils.todayISO(),
-          billDate: Utils.todayISO(),
-          qty: remain || "",
-          billNo: "",
-          transportLr: "",
-          remarks: "",
-          billUrl: "",
-          attachName: ""
+        demandItems.forEach((item, index) => {
+          const remain = Math.max(0, (Number(item.demandQty) || 0) - itemDeliveredQty(item.itemName));
+          if (remain > 0) {
+            draft.push({
+              id: "DEL-" + Date.now() + "-" + index,
+              itemName: item.itemName,
+              deliveryDate: Utils.todayISO(),
+              billDate: Utils.todayISO(),
+              qty: remain,
+              billNo: "",
+              transportLr: "",
+              remarks: "",
+              billUrl: "",
+              attachName: ""
+            });
+          }
         });
         paint();
       };
@@ -1042,11 +1063,6 @@
               <label>Password (min 6 chars) <span class="req">*</span></label>
               <input type="password" class="form-input" id="uf-password" placeholder="Enter password" autocomplete="new-password" />
             </div>
-            <div class="form-field full">
-              <label>Admin Password (confirm) <span class="req">*</span></label>
-              <input type="password" class="form-input" id="uf-admin-password" placeholder="Enter your current admin password" autocomplete="current-password" />
-              <span class="form-hint">Naya account banane se pehle current admin password verify hoga.</span>
-            </div>
           `}
         </div>
       `,
@@ -1091,10 +1107,8 @@
           payload.email = document.getElementById("uf-username").value.trim().toLowerCase();
           payload.username = payload.email.split("@")[0];
           payload.password = document.getElementById("uf-password").value;
-          payload.adminPassword = document.getElementById("uf-admin-password").value;
           if (!/^\S+@\S+\.\S+$/.test(payload.email)) return toast("Sahi email address daalein.", "warn");
           if (payload.password.length < 6) return toast("Password kam se kam 6 characters ka ho.", "warn");
-          if (!payload.adminPassword) return toast("Admin password confirm karein.", "warn");
           await API.request("POST", "/api/users", payload);
           toast(`Created user ${payload.email}`);
         }
