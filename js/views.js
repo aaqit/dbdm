@@ -233,6 +233,14 @@ window.DBM = window.DBM || {};
             <span class="kpi-label">Total Sent Qty</span>
             <div class="kpi-icon">${ICONS.check}</div>
           </div>
+          <div class="kpi-card accent-amber">
+            <div class="kpi-top">
+              <span class="kpi-label">Total Closed Qty</span>
+              <div class="kpi-icon">${ICONS.clock}</div>
+            </div>
+            <div class="kpi-value">${num(kpi.totalClosedQty)}</div>
+            <div class="kpi-meta">Manual close quantity</div>
+          </div>
           <div class="kpi-value">${num(kpi.totalDeliveredQty)}</div>
           <div class="kpi-meta">${kpi.fulfillmentPct}% fulfillment${kpi.avgTurnaround !== null ? " • Avg " + kpi.avgTurnaround + "d" : ""}</div>
         </div>
@@ -734,7 +742,7 @@ window.DBM = window.DBM || {};
 
     return {
       html: `
-        <div class="grid grid-3">
+        <div class="grid grid-4">
           <div class="kpi-card accent-amber">
             <div class="kpi-top"><span class="kpi-label">Pending Lines</span><div class="kpi-icon">${ICONS.truck}</div></div>
             <div class="kpi-value">${num(all.filter((d) => (d.status !== "COMPLETED" && d.status !== "CLOSED")).length)}</div>
@@ -749,6 +757,11 @@ window.DBM = window.DBM || {};
             <div class="kpi-top"><span class="kpi-label">Completed / Closed</span><div class="kpi-icon">${ICONS.check}</div></div>
             <div class="kpi-value">${num(all.filter((d) => (d.status === "COMPLETED" || d.status === "CLOSED")).length)}</div>
             <div class="kpi-meta">Completed: ${num(all.filter((d)=>d.status==="COMPLETED").length)} ? Closed: ${num(all.filter((d)=>d.status==="CLOSED").length)}</div>
+          </div>
+          <div class="kpi-card accent-amber">
+            <div class="kpi-top"><span class="kpi-label">Total Closed (${year})</span><div class="kpi-icon">${ICONS.clock}</div></div>
+            <div class="kpi-value">${num(report.yearTotal.closeQty)}</div>
+            <div class="kpi-meta">Manual close quantity</div>
           </div>
         </div>
 
@@ -810,6 +823,7 @@ window.DBM = window.DBM || {};
                   <th>Month</th>
                   <th class="num">Demand Qty</th>
                   <th class="num">Delivery Qty</th>
+                  <th class="num">Close Qty</th>
                   <th class="num">Rest at Month End</th>
                   <th class="num">Pending Lines</th>
                   <th>Status</th>
@@ -821,6 +835,7 @@ window.DBM = window.DBM || {};
                     <td class="cell-primary">${esc(m.fullLabel)} ${m.fallbackUsed ? `<span class="badge badge-info" style="font-size:9.5px;padding:1px 5px" title="Used Bill/Demand date fallback because Delivery Date was blank">Bill Date</span>` : ""}</td>
                     <td class="num">${num(m.demandQty)}</td>
                     <td class="num" style="color:${m.deliveryQty > 0 ? "var(--success)" : "inherit"}">${num(m.deliveryQty)}</td>
+                    <td class="num" style="color:${m.closeQty > 0 ? "var(--warn)" : "inherit"}">${num(m.closeQty)}</td>
                     <td class="num" style="color:${m.restAtEnd > 0 ? "var(--warn)" : "inherit"};font-weight:${m.restAtEnd > 0 ? "700" : "400"}">${num(m.restAtEnd)}</td>
                     <td class="num">${num(m.pendingLines)}</td>
                     <td>${statusBadge(m.status)}</td>
@@ -830,6 +845,7 @@ window.DBM = window.DBM || {};
                   <td>YEAR TOTAL</td>
                   <td class="num">${num(report.yearTotal.demandQty)}</td>
                   <td class="num">${num(report.yearTotal.deliveryQty)}</td>
+                  <td class="num">${num(report.yearTotal.closeQty)}</td>
                   <td class="num">${num(report.yearTotal.restAtEnd)}</td>
                   <td class="num">${num(report.yearTotal.closingPendingLines)} <span style="font-weight:500;font-size:11px">(closing)</span></td>
                   <td>${statusBadge(report.yearTotal.status)}</td>
@@ -867,15 +883,16 @@ window.DBM = window.DBM || {};
           </div>
           <div class="table-wrap table-scroll">
             <table class="data-table">
-              <thead><tr><th>Month</th><th>Items Type</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Rest at Month End</th><th class="num">Pending Lines</th></tr></thead>
+              <thead><tr><th>Month</th><th>Items Type</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Close Qty</th><th class="num">Rest at Month End</th><th class="num">Pending Lines</th></tr></thead>
               <tbody>
-                ${filtered.length === 0 ? `<tr><td colspan="6"><div class="empty-state"><p>No non-zero records for selected filters.</p></div></td></tr>` :
+                ${filtered.length === 0 ? `<tr><td colspan="7"><div class="empty-state"><p>No non-zero records for selected filters.</p></div></td></tr>` :
                   filtered.map((r) => `
                     <tr>
                       <td>${esc(r.monthLabel)}</td>
                       <td class="cell-primary">${esc(r.itemType)}</td>
                       <td class="num">${num(r.demandQty)}</td>
                       <td class="num">${num(r.deliveryQty)}</td>
+                      <td class="num">${num(r.closeQty)}</td>
                       <td class="num" style="color:${r.restAtEnd > 0 ? "var(--warn)" : "inherit"}">${num(r.restAtEnd)}</td>
                       <td class="num">${num(r.pendingLines)}</td>
                     </tr>
@@ -913,9 +930,9 @@ window.DBM = window.DBM || {};
           </div>
           <div class="table-wrap table-scroll">
             <table class="data-table">
-              <thead><tr><th>Month</th><th>Items Type</th><th>Items Name</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Balance at Month End</th></tr></thead>
+              <thead><tr><th>Month</th><th>Items Type</th><th>Items Name</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Close Qty</th><th class="num">Balance at Month End</th></tr></thead>
               <tbody>
-                ${filtered.length === 0 ? `<tr><td colspan="6"><div class="empty-state"><p>No non-zero records for selected filters.</p></div></td></tr>` :
+                ${filtered.length === 0 ? `<tr><td colspan="7"><div class="empty-state"><p>No non-zero records for selected filters.</p></div></td></tr>` :
                   filtered.map((r) => `
                     <tr>
                       <td>${esc(r.monthLabel)}</td>
@@ -923,6 +940,7 @@ window.DBM = window.DBM || {};
                       <td class="cell-primary">${esc(r.itemName)}</td>
                       <td class="num">${num(r.demandQty)}</td>
                       <td class="num">${num(r.deliveryQty)}</td>
+                      <td class="num">${num(r.closeQty)}</td>
                       <td class="num" style="color:${r.restAtEnd > 0 ? "var(--warn)" : "inherit"}">${num(r.restAtEnd)}</td>
                     </tr>
                   `).join("")}
@@ -959,15 +977,16 @@ window.DBM = window.DBM || {};
           </div>
           <div class="table-wrap table-scroll">
             <table class="data-table">
-              <thead><tr><th>Month</th><th>Region</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Balance at Month End</th><th class="num">Pending Lines</th></tr></thead>
+              <thead><tr><th>Month</th><th>Region</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Close Qty</th><th class="num">Balance at Month End</th><th class="num">Pending Lines</th></tr></thead>
               <tbody>
-                ${filtered.length === 0 ? `<tr><td colspan="6"><div class="empty-state"><p>No non-zero records for selected filters.</p></div></td></tr>` :
+                ${filtered.length === 0 ? `<tr><td colspan="7"><div class="empty-state"><p>No non-zero records for selected filters.</p></div></td></tr>` :
                   filtered.map((r) => `
                     <tr>
                       <td>${esc(r.monthLabel)}</td>
                       <td class="cell-primary">${esc(r.region)}</td>
                       <td class="num">${num(r.demandQty)}</td>
                       <td class="num">${num(r.deliveryQty)}</td>
+                      <td class="num">${num(r.closeQty)}</td>
                       <td class="num" style="color:${r.restAtEnd > 0 ? "var(--warn)" : "inherit"}">${num(r.restAtEnd)}</td>
                       <td class="num">${num(r.pendingLines)}</td>
                     </tr>
@@ -1070,6 +1089,7 @@ window.DBM = window.DBM || {};
                   <div class="box-stat-nums">
                     <div><span>Demand</span><strong>${num(t.demand)}</strong></div>
                     <div><span>Sent</span><strong style="color:var(--success)">${num(t.delivery)}</strong></div>
+                    <div><span>Closed</span><strong style="color:var(--warn)">${num(t.closed)}</strong></div>
                     <div><span>Rest</span><strong style="color:${t.rest > 0 ? "var(--warn)" : "inherit"}">${num(t.rest)}</strong></div>
                   </div>
                 </div>
@@ -1083,6 +1103,7 @@ window.DBM = window.DBM || {};
                 <div class="box-stat-nums">
                   <div><span>Demand</span><strong>${num(box.total.demand)}</strong></div>
                   <div><span>Sent</span><strong style="color:var(--success)">${num(box.total.delivery)}</strong></div>
+                  <div><span>Closed</span><strong style="color:var(--warn)">${num(box.total.closed)}</strong></div>
                   <div><span>Rest</span><strong style="color:${box.total.rest > 0 ? "var(--warn)" : "inherit"}">${num(box.total.rest)}</strong></div>
                 </div>
               </div>
@@ -1105,6 +1126,7 @@ window.DBM = window.DBM || {};
                 <tbody>
                   <tr><td class="cell-primary">DEMAND</td>${box.types.map((t) => `<td class="num">${num(t.demand)}</td>`).join("")}<td class="num" style="font-weight:800">${num(box.total.demand)}</td></tr>
                   <tr><td class="cell-primary" style="color:var(--success)">DELIVERY</td>${box.types.map((t) => `<td class="num">${num(t.delivery)}</td>`).join("")}<td class="num" style="font-weight:800;color:var(--success)">${num(box.total.delivery)}</td></tr>
+                  <tr><td class="cell-primary" style="color:var(--warn)">CLOSED</td>${box.types.map((t) => `<td class="num">${num(t.closed)}</td>`).join("")}<td class="num" style="font-weight:800;color:var(--warn)">${num(box.total.closed)}</td></tr>
                   <tr class="row-total"><td>REST</td>${box.types.map((t) => `<td class="num">${num(t.rest)}</td>`).join("")}<td class="num">${num(box.total.rest)}</td></tr>
                 </tbody>
               </table>
@@ -1122,10 +1144,10 @@ window.DBM = window.DBM || {};
           <div class="table-wrap">
             <table class="data-table">
               <thead>
-                <tr><th>Vendor / ID</th><th>Region</th><th>Division</th><th>Demand Date</th><th>Box Type</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Rest Qty</th><th>Status</th><th class="center">Actions</th></tr>
+                <tr><th>Vendor / ID</th><th>Region</th><th>Division</th><th>Demand Date</th><th>Box Type</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Closed Qty</th><th class="num">Rest Qty</th><th>Status</th><th class="center">Actions</th></tr>
               </thead>
               <tbody>
-                ${box.records.length === 0 ? `<tr><td colspan="10"><div class="empty-state"><p>No BOX demands found.</p></div></td></tr>` :
+                ${box.records.length === 0 ? `<tr><td colspan="11"><div class="empty-state"><p>No BOX demands found.</p></div></td></tr>` :
                   box.records.map((d) => `
                     <tr>
                       <td><div class="cell-primary">${esc(d.vendor)}</div><div class="cell-sub" style="font-family:var(--mono)">${esc(d.id)}</div></td>
@@ -1135,6 +1157,7 @@ window.DBM = window.DBM || {};
                       <td class="cell-primary">${esc(d.itemName)}</td>
                       <td class="num">${num(d.demandQty)}</td>
                       <td class="num" style="color:var(--success)">${num(d.deliveredQty)}</td>
+                      <td class="num" style="color:var(--warn)">${num(d.closeQtyTotal)}</td>
                       <td class="num" style="color:${d.restQty > 0 ? "var(--warn)" : "inherit"}">${num(d.restQty)}</td>
                       <td>${statusBadge(d.status)}${lockBadge(d)}${d.closeRemark ? `<div class="cell-sub" style="margin-top:4px;color:#64748b">Close Remark: ${esc(d.closeRemark)}</div>` : ""}${((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id] && ((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].text ? `<div class="cell-sub" style="margin-top:4px;color:#0f766e">Viewer Remark: ${esc(((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].text)}</div>` : ""}${((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id] && ((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].adminReply ? `<div class="cell-sub" style="margin-top:4px;color:#1d4ed8">Admin Reply: ${esc(((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].adminReply)}</div>` : ""}${Array.isArray(d.closeItems) && d.closeItems.length ? `<div class="cell-sub" style="margin-top:4px;color:#475569">Close Items: ${esc(d.closeItems.map((x)=>esc(x.itemName)+" ("+num(x.closeQty)+")").join(", "))}</div>` : ""}</td>
                       <td class="center">${rowActions(d)}</td>
@@ -1177,12 +1200,14 @@ window.DBM = window.DBM || {};
       if (!items.length) return null;
       const demandQty = items.reduce((a,it)=>a+it.demandQty,0);
       const deliveryQty = items.reduce((a,it)=>a+it.deliveryQty,0);
+      const closedQty = items.reduce((a,it)=>a+it.closedQty,0);
       const restQty = items.reduce((a,it)=>a+it.restQty,0);
       return Object.assign({}, c, {
         items,
         itemCount: items.length,
         demandQty,
         deliveryQty,
+        closedQty,
         restQty,
         pct: demandQty > 0 ? Math.round((deliveryQty / demandQty) * 100) : 0
       });
@@ -1192,6 +1217,7 @@ window.DBM = window.DBM || {};
       grandTotal: {
         demandQty: filteredCategories.reduce((a,c)=>a+c.demandQty,0),
         deliveryQty: filteredCategories.reduce((a,c)=>a+c.deliveryQty,0),
+        closedQty: filteredCategories.reduce((a,c)=>a+c.closedQty,0),
         restQty: filteredCategories.reduce((a,c)=>a+c.restQty,0),
         itemCount: filteredCategories.reduce((a,c)=>a+c.items.length,0),
         activeItemCount: filteredCategories.reduce((a,c)=>a+c.items.filter(it=>it.demandQty>0).length,0),
@@ -1221,15 +1247,17 @@ window.DBM = window.DBM || {};
                 <option value="Pending" ${statusFilter==='Pending'?'selected':''}>Pending</option>
                 <option value="Partial" ${statusFilter==='Partial'?'selected':''}>Partial</option>
                 <option value="Completed" ${statusFilter==='Completed'?'selected':''}>Completed</option>
+                <option value="Closed" ${statusFilter==='Closed'?'selected':''}>Closed</option>
                 <option value="No Demand" ${statusFilter==='No Demand'?'selected':''}>No Demand</option>
               </select>
             </div>
             <div style="font-size:12px;color:var(--text-muted);padding-bottom:8px">Showing ${filteredCategories.reduce((a,c)=>a+c.items.length,0)} items</div>
           </div>
         </div>
-        <div class="grid grid-4">
+        <div class="grid grid-5">
           <div class="kpi-card accent-teal"><div class="kpi-top"><span class="kpi-label">Total Demand Qty</span><div class="kpi-icon">${ICONS.box}</div></div><div class="kpi-value">${num(displaySummary.grandTotal.demandQty)}</div></div>
           <div class="kpi-card accent-green"><div class="kpi-top"><span class="kpi-label">Total Delivery Qty</span><div class="kpi-icon">${ICONS.check}</div></div><div class="kpi-value">${num(displaySummary.grandTotal.deliveryQty)}</div></div>
+          <div class="kpi-card accent-amber"><div class="kpi-top"><span class="kpi-label">Total Closed Qty</span><div class="kpi-icon">${ICONS.clock}</div></div><div class="kpi-value">${num(displaySummary.grandTotal.closedQty)}</div></div>
           <div class="kpi-card accent-amber"><div class="kpi-top"><span class="kpi-label">Total Rest Qty</span><div class="kpi-icon">${ICONS.clock}</div></div><div class="kpi-value">${num(displaySummary.grandTotal.restQty)}</div></div>
           <div class="kpi-card accent-blue"><div class="kpi-top"><span class="kpi-label">Catalog Coverage</span><div class="kpi-icon">${ICONS.list}</div></div><div class="kpi-value">${displaySummary.grandTotal.activeItemCount} / ${displaySummary.grandTotal.itemCount}</div><div class="kpi-meta">Active items across ${displaySummary.categories.length} categories</div></div>
         </div>
@@ -1239,7 +1267,7 @@ window.DBM = window.DBM || {};
             <div class="card-header"><h3 class="card-title">Category Totals</h3></div>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>Items Type</th><th class="num">Items</th><th class="num">Demand</th><th class="num">Delivery</th><th class="num">Rest</th><th>Progress</th></tr></thead>
+                <thead><tr><th>Items Type</th><th class="num">Items</th><th class="num">Demand</th><th class="num">Delivery</th><th class="num">Closed</th><th class="num">Rest</th><th>Progress</th></tr></thead>
                 <tbody>
                   ${displaySummary.categories.map((c) => `
                     <tr class="${c.demandQty === 0 ? "row-muted" : ""}">
@@ -1247,6 +1275,7 @@ window.DBM = window.DBM || {};
                       <td class="num">${c.itemCount}</td>
                       <td class="num">${num(c.demandQty)}</td>
                       <td class="num">${num(c.deliveryQty)}</td>
+                      <td class="num">${num(c.closedQty)}</td>
                       <td class="num">${num(c.restQty)}</td>
                       <td>${progressBar(c.pct)}</td>
                     </tr>
@@ -1256,6 +1285,7 @@ window.DBM = window.DBM || {};
                     <td class="num">${displaySummary.grandTotal.itemCount}</td>
                     <td class="num">${num(displaySummary.grandTotal.demandQty)}</td>
                     <td class="num">${num(displaySummary.grandTotal.deliveryQty)}</td>
+                    <td class="num">${num(displaySummary.grandTotal.closedQty)}</td>
                     <td class="num">${num(displaySummary.grandTotal.restQty)}</td>
                     <td>${progressBar(displaySummary.grandTotal.pct)}</td>
                   </tr>
@@ -1284,12 +1314,13 @@ window.DBM = window.DBM || {};
                   <div class="cat-group-head-right">
                     <span>Demand: <strong>${num(c.demandQty)}</strong></span>
                     <span style="color:var(--success)">Sent: <strong>${num(c.deliveryQty)}</strong></span>
+                    <span style="color:var(--warn)">Closed: <strong>${num(c.closedQty)}</strong></span>
                     <span style="color:${c.restQty > 0 ? "var(--warn)" : "var(--text-muted)"}">Rest: <strong>${num(c.restQty)}</strong></span>
                   </div>
                 </div>
                 <div class="table-wrap">
                   <table class="data-table">
-                    <thead><tr><th>Item Name</th><th class="num">Orders</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Rest Qty</th><th>Status</th></tr></thead>
+                    <thead><tr><th>Item Name</th><th class="num">Orders</th><th class="num">Demand Qty</th><th class="num">Delivery Qty</th><th class="num">Closed Qty</th><th class="num">Rest Qty</th><th>Status</th></tr></thead>
                     <tbody>
                       ${c.items.map((it) => `
                         <tr class="${it.demandQty === 0 ? "row-muted" : ""}">
@@ -1297,6 +1328,7 @@ window.DBM = window.DBM || {};
                           <td class="num">${num(it.orderCount)}</td>
                           <td class="num">${num(it.demandQty)}</td>
                           <td class="num">${num(it.deliveryQty)}</td>
+                          <td class="num">${num(it.closedQty)}</td>
                           <td class="num">${num(it.restQty)}</td>
                           <td>${statusBadge(it.status)}</td>
                         </tr>
@@ -1343,6 +1375,7 @@ window.DBM = window.DBM || {};
               <div class="vendor-stats">
                 <div><span>Demand</span><strong>${num(v.demandQty)}</strong></div>
                 <div><span>Sent</span><strong style="color:var(--success)">${num(v.deliveredQty)}</strong></div>
+                <div><span>Closed</span><strong style="color:var(--warn)">${num(v.closedQty)}</strong></div>
                 <div><span>Rest</span><strong style="color:${v.restQty > 0 ? "var(--warn)" : "inherit"}">${num(v.restQty)}</strong></div>
               </div>
               <div>
@@ -1370,7 +1403,7 @@ window.DBM = window.DBM || {};
           </div>
           <div class="table-wrap">
             <table class="data-table">
-              <thead><tr><th>Vendor</th><th>City</th><th class="num">Orders</th><th class="num">Open</th><th class="num">Demand Qty</th><th class="num">Delivered</th><th class="num">Rest</th><th class="num">Avg Days</th><th>Progress</th></tr></thead>
+              <thead><tr><th>Vendor</th><th>City</th><th class="num">Orders</th><th class="num">Open</th><th class="num">Demand Qty</th><th class="num">Delivered</th><th class="num">Closed</th><th class="num">Rest</th><th class="num">Avg Days</th><th>Progress</th></tr></thead>
               <tbody>
                 ${vendors.map((v) => `
                   <tr class="${v.orderCount === 0 ? "row-muted" : ""}">
@@ -1380,6 +1413,7 @@ window.DBM = window.DBM || {};
                     <td class="num">${num(v.openOrders)}</td>
                     <td class="num">${num(v.demandQty)}</td>
                     <td class="num">${num(v.deliveredQty)}</td>
+                    <td class="num">${num(v.closedQty)}</td>
                     <td class="num">${num(v.restQty)}</td>
                     <td class="num">${v.avgTurnaround !== null ? v.avgTurnaround + "d" : "—"}</td>
                     <td>${progressBar(v.pct)}</td>

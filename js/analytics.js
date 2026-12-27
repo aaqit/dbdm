@@ -151,6 +151,7 @@ window.DBM = window.DBM || {};
 
     const totalDemandQty = demands.reduce((a, d) => a + d.demandQty, 0);
     const totalDeliveredQty = demands.reduce((a, d) => a + d.deliveredQty, 0);
+    const totalClosedQty = demands.reduce((a, d) => a + d.closeQtyTotal, 0);
     const totalRestQty = demands.reduce((a, d) => a + d.restQty, 0);
     const fulfillmentPct = totalDemandQty > 0 ? Math.round((totalDeliveredQty / totalDemandQty) * 100) : 0;
 
@@ -167,6 +168,7 @@ window.DBM = window.DBM || {};
       overdueDemands,
       totalDemandQty,
       totalDeliveredQty,
+      totalClosedQty,
       totalRestQty,
       fulfillmentPct,
       missingDatesRecords,
@@ -356,10 +358,12 @@ window.DBM = window.DBM || {};
 
       let mDemand = 0;
       let mDelivery = 0;
+      let mClose = 0;
       let fallbackUsed = false;
 
       for (const d of allDemands) {
         if ((d.demandDate || "").startsWith(mk)) mDemand += d.demandQty;
+        if ((d.closedAt || "").startsWith(mk)) mClose += d.closeQtyTotal;
         for (const del of d.deliveries) {
           const eff = getEffectiveDeliveryDate(d, del, mode);
           if (eff && eff.startsWith(mk)) {
@@ -385,6 +389,7 @@ window.DBM = window.DBM || {};
         fullLabel: DBM.Utils.monthFullLabel(m) + " " + y,
         demandQty: mDemand,
         deliveryQty: mDelivery,
+        closeQty: mClose,
         restAtEnd: endState.balance,
         pendingLines: endState.pendingLines,
         status,
@@ -399,6 +404,7 @@ window.DBM = window.DBM || {};
       for (const type of itemTypes) {
         let tDem = 0;
         let tDel = 0;
+        let tClose = 0;
         for (const d of allDemands) {
           const rows = getDemandItemRows(d).filter((item) => item.itemType === type);
           if ((d.demandDate || "").startsWith(mk)) {
@@ -413,6 +419,9 @@ window.DBM = window.DBM || {};
               );
               if (row) tDel += Math.max(0, Number(del.qty) || 0);
             }
+            if ((d.closedAt || "").startsWith(mk)) {
+              tClose += rows.reduce((sum, item) => sum + item.closedQty, 0);
+            }
           }
         }
         const tEnd = getItemBalanceUpTo(mEnd, type);
@@ -423,6 +432,7 @@ window.DBM = window.DBM || {};
           itemType: type,
           demandQty: tDem,
           deliveryQty: tDel,
+          closeQty: tClose,
           restAtEnd: tEnd.balance,
           pendingLines: tEnd.pendingLines
         });
@@ -432,6 +442,7 @@ window.DBM = window.DBM || {};
       for (const it of allItems) {
         let iDem = 0;
         let iDel = 0;
+        let iClose = 0;
         for (const d of allDemands) {
           const rows = getDemandItemRows(d).filter((item) =>
             item.itemType === it.itemType && item.itemName === it.itemName
@@ -448,6 +459,9 @@ window.DBM = window.DBM || {};
               );
               if (row) iDel += Math.max(0, Number(del.qty) || 0);
             }
+            if ((d.closedAt || "").startsWith(mk)) {
+              iClose += rows.reduce((sum, item) => sum + item.closedQty, 0);
+            }
           }
         }
         const iEnd = getItemBalanceUpTo(mEnd, it.itemType, it.itemName);
@@ -459,6 +473,7 @@ window.DBM = window.DBM || {};
           itemName: it.itemName,
           demandQty: iDem,
           deliveryQty: iDel,
+          closeQty: iClose,
           restAtEnd: iEnd.balance,
           pendingLines: iEnd.pendingLines
         });
@@ -468,6 +483,7 @@ window.DBM = window.DBM || {};
       for (const reg of regions) {
         let rDem = 0;
         let rDel = 0;
+        let rClose = 0;
         for (const d of allDemands) {
           if (d.region !== reg) continue;
           if ((d.demandDate || "").startsWith(mk)) rDem += d.demandQty;
@@ -475,6 +491,7 @@ window.DBM = window.DBM || {};
             const eff = getEffectiveDeliveryDate(d, del, mode);
             if (eff && eff.startsWith(mk)) rDel += Math.max(0, Number(del.qty) || 0);
           }
+          if ((d.closedAt || "").startsWith(mk)) rClose += d.closeQtyTotal;
         }
         const rEnd = getBalanceUpTo(mEnd, (d) => d.region === reg);
         regionMonthly.push({
@@ -484,6 +501,7 @@ window.DBM = window.DBM || {};
           region: reg,
           demandQty: rDem,
           deliveryQty: rDel,
+          closeQty: rClose,
           restAtEnd: rEnd.balance,
           pendingLines: rEnd.pendingLines
         });
@@ -499,6 +517,7 @@ window.DBM = window.DBM || {};
       yearTotal: {
         demandQty: totalDemandYear,
         deliveryQty: totalDeliveryYear,
+        closeQty: months.reduce((sum, month) => sum + month.closeQty, 0),
         restAtEnd: closingState.balance,
         pendingLinesSum: sumPendingLines,
         closingPendingLines: closingState.pendingLines,
@@ -528,11 +547,13 @@ window.DBM = window.DBM || {};
       const matched = boxRows.filter((item) => item.itemName === def.name);
       const demand = matched.reduce((a, item) => a + item.demandQty, 0);
       const delivery = matched.reduce((a, item) => a + item.deliveredQty, 0);
+      const closed = matched.reduce((a, item) => a + item.closedQty, 0);
       const rest = matched.reduce((a, item) => a + item.restQty, 0);
       return Object.assign({}, def, {
         count: matched.length,
         demand,
         delivery,
+        closed,
         rest,
         pct: demand > 0 ? Math.round((delivery / demand) * 100) : 0
       });
@@ -540,6 +561,7 @@ window.DBM = window.DBM || {};
 
     const totalDemand = boxRows.reduce((a, item) => a + item.demandQty, 0);
     const totalDelivery = boxRows.reduce((a, item) => a + item.deliveredQty, 0);
+    const totalClosed = boxRows.reduce((a, item) => a + item.closedQty, 0);
     const totalRest = boxRows.reduce((a, item) => a + item.restQty, 0);
 
     return {
@@ -551,6 +573,7 @@ window.DBM = window.DBM || {};
         count: boxRows.length,
         demand: totalDemand,
         delivery: totalDelivery,
+        closed: totalClosed,
         rest: totalRest,
         pct: totalDemand > 0 ? Math.round((totalDelivery / totalDemand) * 100) : 0
       },
@@ -564,6 +587,7 @@ window.DBM = window.DBM || {};
 
     let grandDemand = 0;
     let grandDelivery = 0;
+    let grandClosed = 0;
     let grandRest = 0;
     let grandItemCount = 0;
     let activeItemCount = 0;
@@ -571,6 +595,7 @@ window.DBM = window.DBM || {};
     for (const [type, names] of Object.entries(itemTypesMaster)) {
       let cDemand = 0;
       let cDelivery = 0;
+      let cClosed = 0;
       let cRest = 0;
       const items = [];
 
@@ -578,9 +603,11 @@ window.DBM = window.DBM || {};
         const matched = demands.flatMap(getDemandItemRows).filter((item) => item.itemType === type && item.itemName === name);
         const demandQty = matched.reduce((a, item) => a + item.demandQty, 0);
         const deliveryQty = matched.reduce((a, item) => a + item.deliveredQty, 0);
+        const closedQty = matched.reduce((a, item) => a + item.closedQty, 0);
         const restQty = matched.reduce((a, item) => a + item.restQty, 0);
         let status = "No Demand";
-        if (demandQty > 0 && restQty === 0) status = "Completed";
+        if (demandQty > 0 && restQty === 0 && matched.some((item) => item.closedQty > 0)) status = "Closed";
+        else if (demandQty > 0 && restQty === 0) status = "Completed";
         else if (deliveryQty > 0 && restQty > 0) status = "Partial";
         else if (demandQty > 0) status = "Pending";
 
@@ -588,6 +615,7 @@ window.DBM = window.DBM || {};
 
         cDemand += demandQty;
         cDelivery += deliveryQty;
+        cClosed += closedQty;
         cRest += restQty;
 
         items.push({
@@ -596,6 +624,7 @@ window.DBM = window.DBM || {};
           orderCount: matched.length,
           demandQty,
           deliveryQty,
+          closedQty,
           restQty,
           status
         });
@@ -603,6 +632,7 @@ window.DBM = window.DBM || {};
 
       grandDemand += cDemand;
       grandDelivery += cDelivery;
+      grandClosed += cClosed;
       grandRest += cRest;
       grandItemCount += names.length;
 
@@ -611,6 +641,7 @@ window.DBM = window.DBM || {};
         itemCount: names.length,
         demandQty: cDemand,
         deliveryQty: cDelivery,
+        closedQty: cClosed,
         restQty: cRest,
         pct: cDemand > 0 ? Math.round((cDelivery / cDemand) * 100) : 0,
         items
@@ -622,6 +653,7 @@ window.DBM = window.DBM || {};
       grandTotal: {
         demandQty: grandDemand,
         deliveryQty: grandDelivery,
+        closedQty: grandClosed,
         restQty: grandRest,
         itemCount: grandItemCount,
         activeItemCount,
@@ -652,6 +684,7 @@ window.DBM = window.DBM || {};
       const vDemands = demands.filter((d) => d.vendor === name);
       const demandQty = vDemands.reduce((a, d) => a + d.demandQty, 0);
       const deliveredQty = vDemands.reduce((a, d) => a + d.deliveredQty, 0);
+      const closedQty = vDemands.reduce((a, d) => a + d.closeQtyTotal, 0);
       const restQty = vDemands.reduce((a, d) => a + d.restQty, 0);
       const openOrders = vDemands.filter((d) => d.status !== "COMPLETED").length;
       const overdueOrders = vDemands.filter((d) => d.isOverdue).length;
@@ -669,6 +702,7 @@ window.DBM = window.DBM || {};
         overdueOrders,
         demandQty,
         deliveredQty,
+        closedQty,
         restQty,
         pct: demandQty > 0 ? Math.round((deliveredQty / demandQty) * 100) : 0,
         avgTurnaround

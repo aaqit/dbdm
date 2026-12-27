@@ -34,7 +34,7 @@ window.DBM = window.DBM || {};
     const headers = [
       "Demand ID", "Demand Date", "1st Bill Date", "1st Delivery Date", "2nd Bill Date", "2nd Delivery Date",
       "Aging / Status", "Vendor", "Region", "State", "Division", "Billing Address", "Shipping Address",
-      "Items Type", "Items Name", "Demand Quantity", "Delivery Quantity", "Rest Quantity",
+      "Items Type", "Items Name", "Demand Quantity", "Delivery Quantity", "Close Quantity", "Rest Quantity",
       "1st Delivery Qty", "2nd Delivery Qty", "Extra Deliveries Qty", "Priority", "Remarks"
     ];
     const rows = demands.map((d) => {
@@ -45,7 +45,7 @@ window.DBM = window.DBM || {};
         d.id, d.demandDate, d1.billDate || "", d1.deliveryDate || "", d2.billDate || "", d2.deliveryDate || "",
         d.status === "COMPLETED" ? "Completed" : (d.agingDays != null ? d.agingDays + " Days" : d.status),
         d.vendor, d.region, d.state, d.division, d.billingAddress, d.shippingAddress,
-        d.itemType, d.itemName, d.demandQty, d.deliveredQty, d.restQty,
+        d.itemType, d.itemName, d.demandQty, d.deliveredQty, d.closeQtyTotal, d.restQty,
         d1.qty || "", d2.qty || "", extraQty || "", d.priority || "Normal", d.remarks || ""
       ];
     });
@@ -54,10 +54,10 @@ window.DBM = window.DBM || {};
 
   function exportPendingCSV(demands) {
     const pending = demands.filter((d) => d.status !== "COMPLETED");
-    const headers = ["Demand ID", "Vendor", "Region", "State", "Division", "Demand Date", "Aging (Days)", "Items Type", "Items Name", "Demand Qty", "Delivery Qty", "Rest Qty", "Status", "Contact Phone", "Shipping Address"];
+    const headers = ["Demand ID", "Vendor", "Region", "State", "Division", "Demand Date", "Aging (Days)", "Items Type", "Items Name", "Demand Qty", "Delivery Qty", "Close Qty", "Rest Qty", "Status", "Contact Phone", "Shipping Address"];
     const rows = pending.map((d) => [
       d.id, d.vendor, d.region, d.state, d.division, d.demandDate, d.agingDays ?? "",
-      d.itemType, d.itemName, d.demandQty, d.deliveredQty, d.restQty, d.status, d.phone, d.shippingAddress
+      d.itemType, d.itemName, d.demandQty, d.deliveredQty, d.closeQtyTotal, d.restQty, d.status, d.phone, d.shippingAddress
     ]);
     DBM.Utils.downloadFile("Pending_Dispatch_" + DBM.Utils.todayISO() + ".csv", toCSV(headers, rows), "text/csv;charset=utf-8");
   }
@@ -69,9 +69,9 @@ window.DBM = window.DBM || {};
   }
 
   function exportMonthlyCSV(report) {
-    const headers = ["Month", "Demand Qty", "Delivery Qty", "Rest at Month End", "Pending Lines", "Status"];
-    const rows = report.months.map((m) => [m.monthDate, m.demandQty, m.deliveryQty, m.restAtEnd, m.pendingLines, m.status]);
-    rows.push(["YEAR TOTAL", report.yearTotal.demandQty, report.yearTotal.deliveryQty, report.yearTotal.restAtEnd, report.yearTotal.pendingLinesSum, report.yearTotal.status]);
+    const headers = ["Month", "Demand Qty", "Delivery Qty", "Close Qty", "Rest at Month End", "Pending Lines", "Status"];
+    const rows = report.months.map((m) => [m.monthDate, m.demandQty, m.deliveryQty, m.closeQty, m.restAtEnd, m.pendingLines, m.status]);
+    rows.push(["YEAR TOTAL", report.yearTotal.demandQty, report.yearTotal.deliveryQty, report.yearTotal.closeQty, report.yearTotal.restAtEnd, report.yearTotal.pendingLinesSum, report.yearTotal.status]);
     DBM.Utils.downloadFile("Month_Wise_Summary_" + report.year + ".csv", toCSV(headers, rows), "text/csv;charset=utf-8");
   }
 
@@ -164,43 +164,43 @@ window.DBM = window.DBM || {};
         "Month-Wise " + reportYear,
         "MONTH-WISE DEMAND • DELIVERY • REST (" + reportYear + ")",
         "Date Mode: " + (monthly.mode === "smart" ? "Smart (Delivery → Bill → Demand fallback)" : "Strict (Explicit Delivery Date only)"),
-        ["Month", "Demand Qty", "Delivery Qty", "Rest at Month End", "Pending Lines", "Status"],
-        monthly.months.map((m) => [m.fullLabel, m.demandQty, m.deliveryQty, m.restAtEnd, m.pendingLines, m.status]),
-        ["YEAR TOTAL", monthly.yearTotal.demandQty, monthly.yearTotal.deliveryQty, monthly.yearTotal.restAtEnd, monthly.yearTotal.pendingLinesSum, monthly.yearTotal.status]
+        ["Month", "Demand Qty", "Delivery Qty", "Close Qty", "Rest at Month End", "Pending Lines", "Status"],
+        monthly.months.map((m) => [m.fullLabel, m.demandQty, m.deliveryQty, m.closeQty, m.restAtEnd, m.pendingLines, m.status]),
+        ["YEAR TOTAL", monthly.yearTotal.demandQty, monthly.yearTotal.deliveryQty, monthly.yearTotal.closeQty, monthly.yearTotal.restAtEnd, monthly.yearTotal.pendingLinesSum, monthly.yearTotal.status]
       ),
       buildSheetXML(
         "Demand Register",
         "DONATION BOX DEMAND REGISTER 2026-2027",
         "Complete register with billing, shipping & split delivery tracking",
-        ["ID", "Demand Date", "1st Bill Date", "1st Delivery Date", "Vendor", "Region", "State", "Division", "Items Type", "Items Name", "Demand Qty", "Delivered Qty", "Rest Qty", "Status", "Billing Address", "Shipping Address"],
-        demands.map((d) => [d.id, d.demandDate, d.firstBillDate, d.firstDeliveryDate, d.vendor, d.region, d.state, d.division, d.itemType, d.itemName, d.demandQty, d.deliveredQty, d.restQty, d.status, d.billingAddress, d.shippingAddress]),
-        ["TOTAL", "", "", "", "", "", "", "", "", "", kpi.totalDemandQty, kpi.totalDeliveredQty, kpi.totalRestQty, "", "", ""]
+        ["ID", "Demand Date", "1st Bill Date", "1st Delivery Date", "Vendor", "Region", "State", "Division", "Items Type", "Items Name", "Demand Qty", "Delivered Qty", "Closed Qty", "Rest Qty", "Status", "Billing Address", "Shipping Address"],
+        demands.map((d) => [d.id, d.demandDate, d.firstBillDate, d.firstDeliveryDate, d.vendor, d.region, d.state, d.division, d.itemType, d.itemName, d.demandQty, d.deliveredQty, d.closeQtyTotal, d.restQty, d.status, d.billingAddress, d.shippingAddress]),
+        ["TOTAL", "", "", "", "", "", "", "", "", "", kpi.totalDemandQty, kpi.totalDeliveredQty, kpi.totalClosedQty, kpi.totalRestQty, "", "", ""]
       ),
       buildSheetXML(
         "Pending Dispatch",
         "CURRENT PENDING DISPATCH | HANDOVER LIST",
         "Unfulfilled & partial orders requiring dispatch",
-        ["ID", "Vendor", "Region", "State", "Division", "Demand Date", "Aging (Days)", "Items Type", "Items Name", "Demand Qty", "Delivered Qty", "Rest Qty", "Status"],
-        demands.filter((d) => d.status !== "COMPLETED").map((d) => [d.id, d.vendor, d.region, d.state, d.division, d.demandDate, d.agingDays ?? 0, d.itemType, d.itemName, d.demandQty, d.deliveredQty, d.restQty, d.status]),
-        ["TOTAL PENDING", "", "", "", "", "", "", "", "", demands.filter((d) => d.status !== "COMPLETED").reduce((a, d) => a + d.demandQty, 0), demands.filter((d) => d.status !== "COMPLETED").reduce((a, d) => a + d.deliveredQty, 0), kpi.totalRestQty, ""]
+        ["ID", "Vendor", "Region", "State", "Division", "Demand Date", "Aging (Days)", "Items Type", "Items Name", "Demand Qty", "Delivered Qty", "Closed Qty", "Rest Qty", "Status"],
+        demands.filter((d) => d.status !== "COMPLETED").map((d) => [d.id, d.vendor, d.region, d.state, d.division, d.demandDate, d.agingDays ?? 0, d.itemType, d.itemName, d.demandQty, d.deliveredQty, d.closeQtyTotal, d.restQty, d.status]),
+        ["TOTAL PENDING", "", "", "", "", "", "", "", "", demands.filter((d) => d.status !== "COMPLETED").reduce((a, d) => a + d.demandQty, 0), demands.filter((d) => d.status !== "COMPLETED").reduce((a, d) => a + d.deliveredQty, 0), demands.filter((d) => d.status !== "COMPLETED").reduce((a, d) => a + d.closeQtyTotal, 0), kpi.totalRestQty, ""]
       ),
       buildSheetXML(
         "BOX Details",
         "BOX DEMAND • DELIVERY • REST DETAILS (U/M/S/K)",
         "U = Umoomi | M = Mini | S = Small | K = Khusoosi",
-        ["Code", "Box Name", "Demand Qty", "Delivery Qty", "Rest Qty", "Completion %"],
-        box.types.map((t) => [t.code, t.name, t.demand, t.delivery, t.rest, t.pct + "%"]),
-        ["TOTAL", "All BOX", box.total.demand, box.total.delivery, box.total.rest, box.total.pct + "%"]
+        ["Code", "Box Name", "Demand Qty", "Delivery Qty", "Closed Qty", "Rest Qty", "Completion %"],
+        box.types.map((t) => [t.code, t.name, t.demand, t.delivery, t.closed, t.rest, t.pct + "%"]),
+        ["TOTAL", "All BOX", box.total.demand, box.total.delivery, box.total.closed, box.total.rest, box.total.pct + "%"]
       ),
       buildSheetXML(
         "All Items Summary",
         "ALL ITEMS | DEMAND • DELIVERY • REST SUMMARY",
         "Category-wise and Item-wise breakdown across all 7 categories",
-        ["Items Type", "Items Name", "Demand Qty", "Delivery Qty", "Rest Qty", "Status"],
+        ["Items Type", "Items Name", "Demand Qty", "Delivery Qty", "Closed Qty", "Rest Qty", "Status"],
         allItems.categories.flatMap((cat) =>
-          cat.items.map((it) => [it.itemType, it.itemName, it.demandQty, it.deliveryQty, it.restQty, it.status])
+          cat.items.map((it) => [it.itemType, it.itemName, it.demandQty, it.deliveryQty, it.closedQty, it.restQty, it.status])
         ),
-        ["GRAND TOTAL", allItems.grandTotal.itemCount + " Items", allItems.grandTotal.demandQty, allItems.grandTotal.deliveryQty, allItems.grandTotal.restQty, ""]
+        ["GRAND TOTAL", allItems.grandTotal.itemCount + " Items", allItems.grandTotal.demandQty, allItems.grandTotal.deliveryQty, allItems.grandTotal.closedQty, allItems.grandTotal.restQty, ""]
       ),
       buildSheetXML(
         "State Summary",
@@ -220,8 +220,8 @@ window.DBM = window.DBM || {};
         "Vendor Performance",
         "VENDOR PERFORMANCE & LEDGER",
         "Total orders, balance and average turnaround days",
-        ["Vendor", "City", "Orders", "Open", "Overdue", "Demand Qty", "Delivered Qty", "Rest Qty", "Avg Turnaround (Days)"],
-        vendors.map((v) => [v.name, v.city, v.orderCount, v.openOrders, v.overdueOrders, v.demandQty, v.deliveredQty, v.restQty, v.avgTurnaround == null ? "—" : v.avgTurnaround])
+        ["Vendor", "City", "Orders", "Open", "Overdue", "Demand Qty", "Delivered Qty", "Closed Qty", "Rest Qty", "Avg Turnaround (Days)"],
+        vendors.map((v) => [v.name, v.city, v.orderCount, v.openOrders, v.overdueOrders, v.demandQty, v.deliveredQty, v.closedQty, v.restQty, v.avgTurnaround == null ? "—" : v.avgTurnaround])
       )
     ];
 
