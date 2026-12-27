@@ -710,13 +710,23 @@
 
     let draft = Utils.deepClone(d.deliveries || []);
     const removedBillPaths = [];
+    const demandItems = (Array.isArray(d.items) && d.items.length)
+      ? d.items
+      : [{ itemType: d.itemType, itemName: d.itemName, demandQty: d.demandQty }];
+
+    function itemDeliveredQty(itemName) {
+      return draft.reduce((sum, row) => {
+        if (row.itemName === itemName) return sum + Math.max(0, Number(row.qty) || 0);
+        return sum;
+      }, 0);
+    }
 
     function paint() {
       const delivered = draft.reduce((a, x) => a + Math.max(0, Number(x.qty) || 0), 0);
       const rest = Math.max(0, d.demandQty - delivered);
       const over = delivered > d.demandQty;
 
-      const items = (Array.isArray(d.items) && d.items.length) ? d.items : [{itemType:d.itemType,itemName:d.itemName,demandQty:d.demandQty}];
+      const items = demandItems;
       const itemsHtml = items.map((it) => '<span class="badge badge-info" style="margin:2px 4px 2px 0">'+esc(it.itemName)+' ('+esc(it.itemType)+') x '+num(it.demandQty)+'</span>').join('');
       const bodyHtml = `
         <div class="delivery-summary-strip">
@@ -863,8 +873,23 @@
 
       const fullBtn = document.getElementById("del-mark-full");
       if (fullBtn) fullBtn.onclick = () => {
-        const remain = Math.max(0, d.demandQty - draft.reduce((a, x) => a + Math.max(0, Number(x.qty) || 0), 0));
-        draft.push({ id: "DEL-" + Date.now(), deliveryDate: Utils.todayISO(), billDate: Utils.todayISO(), qty: remain, billNo: "", transportLr: "", remarks: "Full dispatch", billUrl: "", attachName: "" });
+        demandItems.forEach((item, index) => {
+          const remain = Math.max(0, (Number(item.demandQty) || 0) - itemDeliveredQty(item.itemName));
+          if (remain > 0) {
+            draft.push({
+              id: "DEL-" + Date.now() + "-" + index,
+              itemName: item.itemName,
+              deliveryDate: Utils.todayISO(),
+              billDate: Utils.todayISO(),
+              qty: remain,
+              billNo: "",
+              transportLr: "",
+              remarks: "Full dispatch",
+              billUrl: "",
+              attachName: ""
+            });
+          }
+        });
         paint();
       };
 
@@ -970,6 +995,11 @@
               <label>Password (min 6 chars) <span class="req">*</span></label>
               <input type="password" class="form-input" id="uf-password" placeholder="Enter password" autocomplete="new-password" />
             </div>
+            <div class="form-field full">
+              <label>Admin Password (confirm) <span class="req">*</span></label>
+              <input type="password" class="form-input" id="uf-admin-password" placeholder="Enter your current admin password" autocomplete="current-password" />
+              <span class="form-hint">Naya account banane se pehle current admin password verify hoga.</span>
+            </div>
           `}
         </div>
       `,
@@ -1014,8 +1044,10 @@
           payload.email = document.getElementById("uf-username").value.trim().toLowerCase();
           payload.username = payload.email.split("@")[0];
           payload.password = document.getElementById("uf-password").value;
+          payload.adminPassword = document.getElementById("uf-admin-password").value;
           if (!/^\S+@\S+\.\S+$/.test(payload.email)) return toast("Sahi email address daalein.", "warn");
           if (payload.password.length < 6) return toast("Password kam se kam 6 characters ka ho.", "warn");
+          if (!payload.adminPassword) return toast("Admin password confirm karein.", "warn");
           await API.request("POST", "/api/users", payload);
           toast(`Created user ${payload.email}`);
         }
@@ -1116,6 +1148,19 @@
     const d = Analytics.getEnrichedDemands("ALL").find((x) => x.id === demandId);
     if (!d) return;
     const area = document.getElementById("print-area");
+    const itemRows = (Array.isArray(d.items) && d.items.length)
+      ? d.items
+      : [{ itemType: d.itemType, itemName: d.itemName, demandQty: d.demandQty }];
+    const itemDelivered = (itemName) => d.deliveries.reduce((sum, del) => {
+      if (del.itemName === itemName || (!del.itemName && itemRows.length === 1)) {
+        return sum + Math.max(0, Number(del.qty) || 0);
+      }
+      return sum;
+    }, 0);
+    const itemSummaryRows = itemRows.map((item) => {
+      const delivered = itemDelivered(item.itemName);
+      return `<tr><td>${esc(item.itemType || d.itemType || "—")}</td><td><strong>${esc(item.itemName || "—")}</strong></td><td class="num">${num(item.demandQty)}</td><td class="num">${num(delivered)}</td><td class="num"><strong>${num(Math.max(0, Number(item.demandQty || 0) - delivered))}</strong></td></tr>`;
+    }).join("");
     area.innerHTML = `
       <div class="print-header">
         <div><h1>${esc(Store.state.settings.orgName)}</h1><p>DISPATCH CHALLAN / DEMAND HANDOVER SLIP • FY ${esc(Store.state.settings.fyLabel)}</p></div>
@@ -1127,16 +1172,16 @@
       </div>
       <div class="print-grid">
         <div class="print-box"><h4>Order Details</h4>Vendor: <strong>${esc(d.vendor)}</strong>\nRegion: ${esc(d.region)}\nState: ${esc(d.state)}\nDivision: <strong>${esc(d.division)}</strong></div>
-        <div class="print-box"><h4>Summary</h4>Item Type: ${esc(d.itemType)}\nItem Name: <strong>${esc(d.itemName)}</strong>\nPriority: ${esc(d.priority || "Normal")}\nRemarks: ${esc(d.remarks || "—")}</div>
+        <div class="print-box"><h4>Summary</h4>Priority: ${esc(d.priority || "Normal")}\nRemarks: ${esc(d.remarks || "—")}\nTotal Demand: <strong>${num(d.demandQty)}</strong></div>
       </div>
       <table class="print-table">
         <thead><tr><th>Item Type</th><th>Item Name</th><th class="num">Demand Qty</th><th class="num">Delivered Qty</th><th class="num">Balance Qty</th></tr></thead>
-        <tbody><tr><td>${esc(d.itemType)}</td><td><strong>${esc(d.itemName)}</strong></td><td class="num">${num(d.demandQty)}</td><td class="num">${num(d.deliveredQty)}</td><td class="num"><strong>${num(d.restQty)}</strong></td></tr></tbody>
+        <tbody>${itemSummaryRows}</tbody>
       </table>
       <table class="print-table">
-        <thead><tr><th>#</th><th>Delivery Date</th><th>Bill Date</th><th>Bill No.</th><th>Transport / LR</th><th class="num">Qty</th><th>Remarks</th></tr></thead>
-        <tbody>${d.deliveries.length === 0 ? `<tr><td colspan="7" style="text-align:center">No dispatches recorded yet</td></tr>` :
-          d.deliveries.map((del, i) => `<tr><td>${i + 1}</td><td>${del.deliveryDate ? Utils.fmtDate(del.deliveryDate) : "Date Pending"}</td><td>${del.billDate ? Utils.fmtDate(del.billDate) : "—"}</td><td>${esc(del.billNo || "—")}</td><td>${esc(del.transportLr || "—")}</td><td class="num">${num(del.qty)}</td><td>${esc(del.remarks || "—")}</td></tr>`).join("")}</tbody>
+        <thead><tr><th>#</th><th>Delivery Date</th><th>Bill Date</th><th>Bill No.</th><th>Transport / LR</th><th>Item</th><th class="num">Qty</th><th>Remarks</th></tr></thead>
+        <tbody>${d.deliveries.length === 0 ? `<tr><td colspan="8" style="text-align:center">No dispatches recorded yet</td></tr>` :
+          d.deliveries.map((del, i) => `<tr><td>${i + 1}</td><td>${del.deliveryDate ? Utils.fmtDate(del.deliveryDate) : "Date Pending"}</td><td>${del.billDate ? Utils.fmtDate(del.billDate) : "—"}</td><td>${esc(del.billNo || "—")}</td><td>${esc(del.transportLr || "—")}</td><td>${esc(del.itemName || d.itemName || "—")}</td><td class="num">${num(del.qty)}</td><td>${esc(del.remarks || "—")}</td></tr>`).join("")}</tbody>
       </table>
       <div class="print-signatures"><div class="print-sig-line">Prepared By (Dept.)</div><div class="print-sig-line">Dispatched By (Vendor)</div><div class="print-sig-line">Received By (Division)</div></div>
     `;

@@ -699,12 +699,27 @@ window.DBM = window.DBM || {};
         const role = ["admin", "accountant", "region"].includes(body.role) ? body.role : "";
         const region = role === "region" ? String(body.region || "").trim() : null;
         const password = String(body.password || "");
+        const adminPassword = String(body.adminPassword || "");
         if (!email || !/^\S+@\S+\.\S+$/.test(email)) throw new Error("Sahi email address daalein.");
         if (!fullName || !role || password.length < 6) {
           throw new Error("Full name, valid role, aur password (min 6 chars) zaroori hain.");
         }
+        if (!adminPassword) {
+          throw new Error("Current admin password zaroori hai.");
+        }
         if (role === "region" && !(Store.state.masters.regions || {})[region]) {
           throw new Error("Please assign a valid Region.");
+        }
+
+        const currentAdmin = auth.currentUser;
+        if (!currentAdmin || !currentAdmin.email) {
+          throw new Error("Admin session nahi mila. Dobara login karein.");
+        }
+        try {
+          const credential = firebase.auth.EmailAuthProvider.credential(currentAdmin.email, adminPassword);
+          await currentAdmin.reauthenticateWithCredential(credential);
+        } catch (e) {
+          throw new Error("Admin password galat hai.");
         }
 
         const secAuth = getSecondaryAuth();

@@ -612,7 +612,14 @@ window.DBM = window.DBM || {};
     const sumRest = list.reduce((a, d) => a + d.restQty, 0);
 
     function renderRows(items) {
-      return items.map((d) => `
+      return items.map((d) => {
+        const itemDetails = (Array.isArray(d.items) && d.items.length)
+          ? d.items
+          : [{ itemType: d.itemType, itemName: d.itemName, demandQty: d.demandQty }];
+        const itemHtml = itemDetails.map((item) =>
+          `<div class="cell-primary">${esc(item.itemName || "—")} × ${num(item.demandQty)}</div><div class="cell-sub">${esc(item.itemType || "—")}</div>`
+        ).join("");
+        return `
         <tr class="${d.isOverdue ? "row-overdue" : ""}">
           <td>
             <div class="cell-primary">${esc(d.vendor || "Unassigned")}</div>
@@ -627,10 +634,7 @@ window.DBM = window.DBM || {};
             <div>${fmtDate(d.demandDate)}</div>
             <div class="cell-sub">${(d.status === "COMPLETED" || d.status === "CLOSED") ? "Cleared" : d.isOverdue ? `<span style="color:var(--danger);font-weight:700">${d.agingDays}d overdue</span>` : `${d.agingDays ?? 0}d aging`}</div>
           </td>
-          <td>
-            <div class="cell-primary">${esc(d.itemName)}</div>
-            <div class="cell-sub">${esc(d.itemType)}</div>
-          </td>
+          <td>${itemHtml}</td>
           <td class="num">${num(d.demandQty)}</td>
           <td class="num">${num(d.deliveredQty)}</td>
           <td class="num" style="font-weight:800;color:${d.restQty > 0 ? "var(--warn)" : "var(--success)"}">${num(d.restQty)}</td>
@@ -645,7 +649,8 @@ window.DBM = window.DBM || {};
             </div>
           </td>
         </tr>
-      `).join("");
+      `;
+      }).join("");
     }
 
     let bodyHtml = "";
