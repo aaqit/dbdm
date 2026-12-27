@@ -88,15 +88,15 @@
       const deliveries = Array.isArray(d.deliveries) ? d.deliveries : Object.values(d.deliveries||{});
       const deliveredQty = deliveries.reduce((a,x)=>a + Number(x.qty||0), 0);
       const demandQty = Number(d.demandQty || d.quantity || 0);
-      const closeQty = Array.isArray(d.closeItems)
-        ? d.closeItems.reduce((a,x)=>a + Number(x.closeQty||0), 0)
+      const closeItems = Array.isArray(d.closeItems) ? d.closeItems : [];
+      const closeQty = closeItems.length
+        ? closeItems.reduce((a,x)=>a + Number(x.closeQty||0), 0)
         : Number(d.closeQtyTotal||0);
       const restQty = Math.max(0, demandQty - deliveredQty - closeQty);
       let status = 'PENDING';
       if (demandQty > 0 && (deliveredQty + closeQty) >= demandQty) status = 'COMPLETED';
       else if ((deliveredQty + closeQty) > 0) status = 'PARTIAL';
       if (d.closedManually) status = 'CLOSED';
-      const closeItems = Array.isArray(d.closeItems) ? d.closeItems : [];
       const hasBill = deliveries.some((x)=>x.billUrl || x.attachName) || !!(d.billAttachment && d.billAttachment.dataUrl);
       return Object.assign({id: d.id || id}, d, {deliveries, deliveredQty, demandQty, closeItems, closeQtyTotal: closeQty, restQty, status, hasBill});
     }

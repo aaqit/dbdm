@@ -12,7 +12,10 @@ window.DBM = window.DBM || {};
     const deliveries = Array.isArray(d.deliveries) ? d.deliveries : [];
     const demandQty = Math.max(0, Number(d.demandQty) || 0);
     const deliveredQty = deliveries.reduce((acc, del) => acc + Math.max(0, Number(del.qty) || 0), 0);
-    const closeQtyTotal = Math.max(0, Number(d.closeQtyTotal || 0));
+    const closeItems = Array.isArray(d.closeItems) ? d.closeItems : [];
+    const closeQtyTotal = closeItems.length
+      ? closeItems.reduce((sum, close) => sum + Math.max(0, Number(close.closeQty) || 0), 0)
+      : Math.max(0, Number(d.closeQtyTotal || 0));
     const fulfilledQty = deliveredQty + closeQtyTotal;
     const restQty = Math.max(0, demandQty - fulfilledQty);
     const overQty = fulfilledQty > demandQty ? fulfilledQty - demandQty : 0;
@@ -66,7 +69,7 @@ window.DBM = window.DBM || {};
       hasBill,
       closedManually,
       closeRemark,
-      closeItems: Array.isArray(d.closeItems) ? d.closeItems : [],
+      closeItems,
       closeQtyTotal,
       status,
       deliveries,
@@ -81,6 +84,43 @@ window.DBM = window.DBM || {};
       completionPct,
       phone: Utils.extractPhone(d.shippingAddress || d.billingAddress),
       pan: Utils.extractPAN(d.billingAddress || d.shippingAddress)
+    });
+  }
+
+  function getDemandItemRows(d) {
+    const demandItems = Array.isArray(d.items) && d.items.length
+      ? d.items
+      : [{ itemType: d.itemType, itemName: d.itemName, demandQty: d.demandQty }];
+    const deliveredByItem = {};
+    const closedByItem = {};
+    (d.deliveries || []).forEach((del) => {
+      const name = String(del.itemName || "").trim();
+      if (name) deliveredByItem[name] = (deliveredByItem[name] || 0) + Math.max(0, Number(del.qty) || 0);
+    });
+    (d.closeItems || []).forEach((close) => {
+      const name = String(close.itemName || "").trim();
+      if (name) closedByItem[name] = (closedByItem[name] || 0) + Math.max(0, Number(close.closeQty) || 0);
+    });
+    if (demandItems.length === 1) {
+      const name = demandItems[0].itemName;
+      (d.deliveries || []).forEach((del) => {
+        if (!String(del.itemName || "").trim()) {
+          deliveredByItem[name] = (deliveredByItem[name] || 0) + Math.max(0, Number(del.qty) || 0);
+        }
+      });
+    }
+    return demandItems.map((item) => {
+      const demandQty = Math.max(0, Number(item.demandQty) || 0);
+      const deliveredQty = Math.max(0, Number(deliveredByItem[item.itemName]) || 0);
+      const closedQty = Math.max(0, Number(closedByItem[item.itemName]) || 0);
+      return {
+        itemType: item.itemType || d.itemType,
+        itemName: item.itemName || d.itemName,
+        demandQty,
+        deliveredQty,
+        closedQty,
+        restQty: Math.max(0, demandQty - deliveredQty - closedQty)
+      };
     });
   }
 
@@ -258,12 +298,47 @@ window.DBM = window.DBM || {};
             dDelIn += Math.max(0, Number(del.qty) || 0);
           }
         }
+        const closeQty = d.closedAt && d.closedAt.slice(0, 10) <= cutoffDate
+          ? Math.max(0, Number(d.closeQtyTotal) || 0)
+          : 0;
         demandSum += dDemIn;
-        delSum += dDelIn;
-        if (dDemIn > dDelIn) pendingLines += 1;
+        delSum += dDelIn + closeQty;
+        if (dDemIn > dDelIn + closeQty) pendingLines += 1;
       }
 
       return { balance: Math.max(0, demandSum - delSum), pendingLines };
+    }
+
+    function getItemBalanceUpTo(cutoffDate, itemType, itemName) {
+      let demandSum = 0;
+      let fulfilledSum = 0;
+      let pendingLines = 0;
+      for (const d of allDemands) {
+        const itemRows = getDemandItemRows(d).filter((item) =>
+          item.itemType === itemType && (!itemName || item.itemName === itemName)
+        );
+        if (!itemRows.length) continue;
+        const demandIn = d.demandDate && d.demandDate <= cutoffDate
+          ? itemRows.reduce((sum, item) => sum + item.demandQty, 0)
+          : 0;
+        let fulfilledIn = 0;
+        for (const del of d.deliveries) {
+          const eff = getEffectiveDeliveryDate(d, del, mode);
+          if (!eff || eff > cutoffDate) continue;
+          const row = itemRows.find((item) =>
+            del.itemName === item.itemName
+            || (!del.itemName && itemRows.length === 1 && item.itemName === itemRows[0].itemName)
+          );
+          if (row) fulfilledIn += Math.max(0, Number(del.qty) || 0);
+        }
+        if (d.closedAt && d.closedAt.slice(0, 10) <= cutoffDate) {
+          fulfilledIn += itemRows.reduce((sum, item) => sum + item.closedQty, 0);
+        }
+        demandSum += demandIn;
+        fulfilledSum += fulfilledIn;
+        if (demandIn > fulfilledIn) pendingLines += 1;
+      }
+      return { balance: Math.max(0, demandSum - fulfilledSum), pendingLines };
     }
 
     const itemTypeMonthly = [];
@@ -325,14 +400,22 @@ window.DBM = window.DBM || {};
         let tDem = 0;
         let tDel = 0;
         for (const d of allDemands) {
-          if (d.itemType !== type) continue;
-          if ((d.demandDate || "").startsWith(mk)) tDem += d.demandQty;
+          const rows = getDemandItemRows(d).filter((item) => item.itemType === type);
+          if ((d.demandDate || "").startsWith(mk)) {
+            tDem += rows.reduce((sum, item) => sum + item.demandQty, 0);
+          }
           for (const del of d.deliveries) {
             const eff = getEffectiveDeliveryDate(d, del, mode);
-            if (eff && eff.startsWith(mk)) tDel += Math.max(0, Number(del.qty) || 0);
+            if (eff && eff.startsWith(mk)) {
+              const row = rows.find((item) =>
+                del.itemName === item.itemName
+                || (!del.itemName && rows.length === 1 && item.itemName === rows[0].itemName)
+              );
+              if (row) tDel += Math.max(0, Number(del.qty) || 0);
+            }
           }
         }
-        const tEnd = getBalanceUpTo(mEnd, (d) => d.itemType === type);
+        const tEnd = getItemBalanceUpTo(mEnd, type);
         itemTypeMonthly.push({
           monthDate: mStart,
           monthKey: mk,
@@ -350,14 +433,24 @@ window.DBM = window.DBM || {};
         let iDem = 0;
         let iDel = 0;
         for (const d of allDemands) {
-          if (d.itemType !== it.itemType || d.itemName !== it.itemName) continue;
-          if ((d.demandDate || "").startsWith(mk)) iDem += d.demandQty;
+          const rows = getDemandItemRows(d).filter((item) =>
+            item.itemType === it.itemType && item.itemName === it.itemName
+          );
+          if ((d.demandDate || "").startsWith(mk)) {
+            iDem += rows.reduce((sum, item) => sum + item.demandQty, 0);
+          }
           for (const del of d.deliveries) {
             const eff = getEffectiveDeliveryDate(d, del, mode);
-            if (eff && eff.startsWith(mk)) iDel += Math.max(0, Number(del.qty) || 0);
+            if (eff && eff.startsWith(mk)) {
+              const row = rows.find((item) =>
+                del.itemName === item.itemName
+                || (!del.itemName && rows.length === 1 && item.itemName === rows[0].itemName)
+              );
+              if (row) iDel += Math.max(0, Number(del.qty) || 0);
+            }
           }
         }
-        const iEnd = getBalanceUpTo(mEnd, (d) => d.itemType === it.itemType && d.itemName === it.itemName);
+        const iEnd = getItemBalanceUpTo(mEnd, it.itemType, it.itemName);
         itemNameMonthly.push({
           monthDate: mStart,
           monthKey: mk,
@@ -423,6 +516,7 @@ window.DBM = window.DBM || {};
 
   function getBoxMatrix(demands) {
     const boxDemands = demands.filter((d) => d.itemType === "BOX");
+    const boxRows = boxDemands.flatMap(getDemandItemRows).filter((item) => item.itemType === "BOX");
     const defs = [
       { code: "U", name: "Umoomi Box", short: "Umoomi" },
       { code: "M", name: "Mini Box", short: "Mini" },
@@ -431,10 +525,10 @@ window.DBM = window.DBM || {};
     ];
 
     const types = defs.map((def) => {
-      const matched = boxDemands.filter((d) => d.itemName === def.name);
-      const demand = matched.reduce((a, d) => a + d.demandQty, 0);
-      const delivery = matched.reduce((a, d) => a + d.deliveredQty, 0);
-      const rest = matched.reduce((a, d) => a + d.restQty, 0);
+      const matched = boxRows.filter((item) => item.itemName === def.name);
+      const demand = matched.reduce((a, item) => a + item.demandQty, 0);
+      const delivery = matched.reduce((a, item) => a + item.deliveredQty, 0);
+      const rest = matched.reduce((a, item) => a + item.restQty, 0);
       return Object.assign({}, def, {
         count: matched.length,
         demand,
@@ -444,9 +538,9 @@ window.DBM = window.DBM || {};
       });
     });
 
-    const totalDemand = boxDemands.reduce((a, d) => a + d.demandQty, 0);
-    const totalDelivery = boxDemands.reduce((a, d) => a + d.deliveredQty, 0);
-    const totalRest = boxDemands.reduce((a, d) => a + d.restQty, 0);
+    const totalDemand = boxRows.reduce((a, item) => a + item.demandQty, 0);
+    const totalDelivery = boxRows.reduce((a, item) => a + item.deliveredQty, 0);
+    const totalRest = boxRows.reduce((a, item) => a + item.restQty, 0);
 
     return {
       types,
@@ -454,7 +548,7 @@ window.DBM = window.DBM || {};
         code: "T",
         name: "TOTAL",
         short: "All BOX",
-        count: boxDemands.length,
+        count: boxRows.length,
         demand: totalDemand,
         delivery: totalDelivery,
         rest: totalRest,
@@ -481,10 +575,10 @@ window.DBM = window.DBM || {};
       const items = [];
 
       for (const name of names) {
-        const matched = demands.filter((d) => d.itemType === type && d.itemName === name);
-        const demandQty = matched.reduce((a, d) => a + d.demandQty, 0);
-        const deliveryQty = matched.reduce((a, d) => a + d.deliveredQty, 0);
-        const restQty = matched.reduce((a, d) => a + d.restQty, 0);
+        const matched = demands.flatMap(getDemandItemRows).filter((item) => item.itemType === type && item.itemName === name);
+        const demandQty = matched.reduce((a, item) => a + item.demandQty, 0);
+        const deliveryQty = matched.reduce((a, item) => a + item.deliveredQty, 0);
+        const restQty = matched.reduce((a, item) => a + item.restQty, 0);
         let status = "No Demand";
         if (demandQty > 0 && restQty === 0) status = "Completed";
         else if (deliveryQty > 0 && restQty > 0) status = "Partial";
