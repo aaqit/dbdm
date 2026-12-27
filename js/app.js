@@ -1399,6 +1399,7 @@
       const closed = itemClosed(item.itemName);
       return `<tr><td>${esc(item.itemType || d.itemType || "—")}</td><td><strong>${esc(item.itemName || "—")}</strong></td><td class="num">${num(item.demandQty)}</td><td class="num">${num(delivered)}</td><td class="num">${num(closed)}</td><td class="num"><strong>${num(Math.max(0, Number(item.demandQty || 0) - delivered - closed))}</strong></td></tr>`;
     }).join("");
+    const descriptionText = d.description || d.note || d.remarks || "—";
     area.innerHTML = `
       <div class="print-header">
         <div><h1>${esc(Store.state.settings.orgName)}</h1><p>DISPATCH CHALLAN / DEMAND HANDOVER SLIP • FY ${esc(Store.state.settings.fyLabel)}</p></div>
@@ -1410,7 +1411,7 @@
       </div>
       <div class="print-grid">
         <div class="print-box"><h4>Order Details</h4>Vendor: <strong>${esc(d.vendor)}</strong>\nRegion: ${esc(d.region)}\nState: ${esc(d.state)}\nDivision: <strong>${esc(d.division)}</strong></div>
-        <div class="print-box"><h4>Summary</h4>Priority: ${esc(d.priority || "Normal")}\nRemarks: ${esc(d.remarks || "—")}\nTotal Demand: <strong>${num(d.demandQty)}</strong></div>
+        <div class="print-box"><h4>Summary</h4>Priority: ${esc(d.priority || "Normal")}\nDescription / Note / Remark: ${esc(descriptionText)}\nClose Remark: ${esc(d.closeRemark || "—")}\nTotal Demand: <strong>${num(d.demandQty)}</strong></div>
       </div>
       <table class="print-table">
         <thead><tr><th>Item Type</th><th>Item Name</th><th class="num">Demand Qty</th><th class="num">Delivered Qty</th><th class="num">Closed Qty</th><th class="num">Balance Qty</th></tr></thead>
