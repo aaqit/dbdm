@@ -340,11 +340,19 @@
       ? d.items.map((it) => ({
           itemType: it.itemType || d.itemType || itemTypes[0] || "BOX",
           itemName: it.itemName || d.itemName || "",
+          remainingQty: Math.max(0, Number(it.demandQty || 0) - (deliveredByItem[it.itemName] || 0)),
           closeQty: d.closedManually && Array.isArray(d.closeItems)
             ? (d.closeItems.find((x) => x.itemName === it.itemName)?.closeQty || "")
             : ""
         }))
-      : [{ itemType: d.itemType || itemTypes[0] || "BOX", itemName: d.itemName || "", closeQty: Math.max(0, Number(d.restQty || 0)) || Number(d.demandQty || 0) }];
+      : [{
+          itemType: d.itemType || itemTypes[0] || "BOX",
+          itemName: d.itemName || "",
+          remainingQty: Math.max(0, Number(d.demandQty || 0) - Number(d.deliveredQty || 0)),
+          closeQty: d.closedManually && Array.isArray(d.closeItems)
+            ? (d.closeItems.find((x) => x.itemName === d.itemName)?.closeQty || "")
+            : ""
+        }];
 
     openModal({
       title: "Direct Close Demand - " + d.id,
@@ -379,7 +387,7 @@
       row.innerHTML =
         '<label class="field" style="margin:0"><span>Item Type</span><select class="form-select cd-type" disabled>' + typeOpts + "</select></label>" +
         '<label class="field" style="margin:0"><span>Item Name</span><select class="form-select cd-name" disabled>' + nameOpts + "</select></label>" +
-        '<label class="field" style="margin:0"><span>Close Qty</span><input type="number" min="1" class="form-input cd-qty" value="' + (it && it.closeQty ? it.closeQty : "") + '" placeholder="Qty" /></label>' +
+        '<label class="field" style="margin:0"><span>Close Qty</span><input type="number" min="1" class="form-input cd-qty" value="' + (it && it.closeQty ? it.closeQty : "") + '" placeholder="Qty" /><span class="form-hint">Remaining: ' + num(it && it.remainingQty || 0) + '</span></label>' +
         '<button type="button" class="btn btn-ghost btn-sm cd-remove" title="Remove">?</button>';
       const typeSel = row.querySelector(".cd-type");
       const nameSel = row.querySelector(".cd-name");
@@ -732,7 +740,11 @@
     }
 
     let draft = Utils.deepClone(d.deliveries || []);
+    draft.forEach((row, index) => {
+      if (!row.id) row.id = "DEL-" + Date.now() + "-" + index;
+    });
     const removedBillPaths = [];
+    const unlockedRows = new Set();
     const demandItems = (Array.isArray(d.items) && d.items.length)
       ? d.items
       : [{ itemType: d.itemType, itemName: d.itemName, demandQty: d.demandQty }];
@@ -775,8 +787,13 @@
       const over = delivered + closedQty > d.demandQty;
 
       const items = demandItems;
+      const closeByItem = {};
+      (d.closeItems || []).forEach((close) => {
+        closeByItem[close.itemName] = (closeByItem[close.itemName] || 0) + (Number(close.closeQty) || 0);
+      });
       const itemsHtml = items.map((it) => {
-        return '<span class="badge badge-info" style="margin:2px 4px 2px 0">'+esc(it.itemName)+' ('+esc(it.itemType)+') • Demand '+num(it.demandQty)+'</span>';
+        const remaining = Math.max(0, Number(it.demandQty || 0) - itemDeliveredQty(it.itemName) - (closeByItem[it.itemName] || 0));
+        return '<span class="badge badge-info" style="margin:2px 4px 2px 0">'+esc(it.itemName)+' ('+esc(it.itemType)+') • Remaining '+num(remaining)+'</span>';
       }).join('');
       const bodyHtml = `
         <div class="delivery-summary-strip">
@@ -835,9 +852,13 @@
               <div class="delivery-row" data-idx="${idx}">
                 <div class="form-field" style="grid-column: span 2">
                   <label>Item</label>
-                  <div class="form-input" style="display:flex;align-items:center;background:var(--surface-alt);font-weight:700">
-                    <span style="width:18px;height:18px;margin-right:7px;color:var(--primary-text)">${Views.ICONS.box}</span>
-                    ${esc(row.itemName || "Item missing")}
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <select class="form-select del-item-select" data-idx="${idx}" ${unlockedRows.has(row.id) ? "" : "disabled"}>
+                      ${items.map((it) => `<option value="${esc(it.itemName)}" ${row.itemName === it.itemName ? "selected" : ""}>${esc(it.itemName)} (${esc(it.itemType)})</option>`).join("")}
+                    </select>
+                    <button type="button" class="btn btn-xs btn-secondary del-item-unlock" data-idx="${idx}">
+                      ${unlockedRows.has(row.id) ? "Lock" : "Unlock"}
+                    </button>
                   </div>
                 </div>
                 <div class="form-field">
@@ -900,6 +921,26 @@
             sharedBill.transportLr = draft[0].transportLr || "";
           }
           paint();
+        });
+
+        document.querySelectorAll(".del-item-unlock").forEach((btn) => {
+          btn.onclick = () => {
+            const idx = Number(btn.dataset.idx);
+            const row = draft[idx];
+            if (!row) return;
+            if (unlockedRows.has(row.id)) unlockedRows.delete(row.id);
+            else unlockedRows.add(row.id);
+            paint();
+          };
+        });
+
+        document.querySelectorAll(".del-item-select").forEach((sel) => {
+          sel.addEventListener("change", () => {
+            const idx = Number(sel.dataset.idx);
+            if (!draft[idx]) return;
+            draft[idx].itemName = sel.value;
+            paint();
+          });
         });
       });
 
