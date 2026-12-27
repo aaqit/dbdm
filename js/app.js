@@ -744,11 +744,6 @@
       }, 0);
     }
 
-    function itemDemandQty(itemName) {
-      const item = demandItems.find((x) => x.itemName === itemName);
-      return item ? Math.max(0, Number(item.demandQty) || 0) : 0;
-    }
-
     function paint() {
       const delivered = draft.reduce((a, x) => a + Math.max(0, Number(x.qty) || 0), 0);
       const rest = Math.max(0, d.demandQty - delivered);
