@@ -568,6 +568,38 @@ window.DBM = window.DBM || {};
           : (existing.closeItems || []);
         if (closing && !remark) throw new Error("Close karne ke liye remark zaroori hai.");
         if (closing && !closeItems.length) throw new Error("Close karne ke liye kam se kam 1 item aur qty zaroori hai.");
+        if (closing) {
+          const demandItems = Array.isArray(existing.items) && existing.items.length
+            ? existing.items
+            : [{ itemType: existing.itemType, itemName: existing.itemName, demandQty: existing.demandQty }];
+          const deliveredByItem = {};
+          (Array.isArray(existing.deliveries) ? existing.deliveries : []).forEach((del) => {
+            const name = String(del.itemName || "").trim();
+            if (name) deliveredByItem[name] = (deliveredByItem[name] || 0) + (Number(del.qty) || 0);
+          });
+          if (demandItems.length === 1) {
+            deliveredByItem[demandItems[0].itemName] = (deliveredByItem[demandItems[0].itemName] || 0)
+              + (Array.isArray(existing.deliveries) ? existing.deliveries : [])
+                .filter((x) => !String(x.itemName || "").trim())
+                .reduce((a, x) => a + (Number(x.qty) || 0), 0);
+          }
+          const closeByItem = {};
+          closeItems.forEach((x) => {
+            closeByItem[x.itemName] = (closeByItem[x.itemName] || 0) + x.closeQty;
+          });
+          const invalid = demandItems.find((item) => {
+            const remaining = Math.max(0, (Number(item.demandQty) || 0) - (deliveredByItem[item.itemName] || 0));
+            return (closeByItem[item.itemName] || 0) > remaining;
+          });
+          if (invalid) throw new Error(`${invalid.itemName} close qty remaining qty se zyada hai.`);
+          const closeTotal = closeItems.reduce((a, x) => a + x.closeQty, 0);
+          const deliveredTotal = (Array.isArray(existing.deliveries) ? existing.deliveries : [])
+            .reduce((a, x) => a + (Number(x.qty) || 0), 0);
+          const remainingTotal = Math.max(0, (Number(existing.demandQty) || 0) - deliveredTotal);
+          if (closeTotal !== remainingTotal) {
+            throw new Error(`Close qty total (${closeTotal}) remaining qty (${remainingTotal}) ke barabar hona chahiye.`);
+          }
+        }
         const now = new Date().toISOString();
         const updated = Object.assign({}, existing, {
           closedManually: closing,

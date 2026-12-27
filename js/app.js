@@ -327,11 +327,20 @@
     if (!d) return toast("Demand nahi mila.", "error");
     const m = Store.state.masters;
     const itemTypes = Object.keys(m.itemTypes || {});
+    const deliveredByItem = {};
+    (d.deliveries || []).forEach((del) => {
+      const name = String(del.itemName || "").trim();
+      if (name) deliveredByItem[name] = (deliveredByItem[name] || 0) + (Number(del.qty) || 0);
+    });
+    if (d.items && d.items.length === 1 && d.deliveries && d.deliveries.some((x) => !x.itemName)) {
+      deliveredByItem[d.items[0].itemName] = (deliveredByItem[d.items[0].itemName] || 0)
+        + d.deliveries.filter((x) => !x.itemName).reduce((a, x) => a + (Number(x.qty) || 0), 0);
+    }
     const items = (Array.isArray(d.items) && d.items.length)
       ? d.items.map((it) => ({
           itemType: it.itemType || d.itemType || itemTypes[0] || "BOX",
           itemName: it.itemName || d.itemName || "",
-          closeQty: Math.max(0, Number(it.demandQty || 0) - Number(it.deliveryQty || 0)) || Number(it.demandQty || 0)
+          closeQty: Math.max(0, Number(it.demandQty || 0) - (deliveredByItem[it.itemName] || 0))
         }))
       : [{ itemType: d.itemType || itemTypes[0] || "BOX", itemName: d.itemName || "", closeQty: Math.max(0, Number(d.restQty || 0)) || Number(d.demandQty || 0) }];
 
@@ -402,6 +411,18 @@
       const remark = document.getElementById("cd-remark").value.trim();
       if (!closeItems.length) return toast("Kam se kam 1 item aur qty daalein.", "warn");
       if (!remark) return toast("Close Remark zaroori hai.", "warn");
+      const requestedByItem = {};
+      closeItems.forEach((x) => {
+        requestedByItem[x.itemName] = (requestedByItem[x.itemName] || 0) + x.closeQty;
+      });
+      const invalid = items.find((it) => (requestedByItem[it.itemName] || 0) > it.closeQty);
+      if (invalid) {
+        return toast(`${invalid.itemName} close qty remaining qty (${num(invalid.closeQty)}) se zyada hai.`, "warn");
+      }
+      const closeTotal = closeItems.reduce((a, x) => a + x.closeQty, 0);
+      if (closeTotal !== d.restQty) {
+        return toast(`Close qty total (${num(closeTotal)}) remaining qty (${num(d.restQty)}) ke barabar hona chahiye.`, "warn");
+      }
       try {
         await API.request("PUT", "/api/demands/" + encodeURIComponent(id) + "/close", { closed: true, remark, closeItems });
         closeModal();
@@ -716,9 +737,16 @@
 
     function itemDeliveredQty(itemName) {
       return draft.reduce((sum, row) => {
-        if (row.itemName === itemName) return sum + Math.max(0, Number(row.qty) || 0);
+        if (row.itemName === itemName || (demandItems.length === 1 && !row.itemName)) {
+          return sum + Math.max(0, Number(row.qty) || 0);
+        }
         return sum;
       }, 0);
+    }
+
+    function itemDemandQty(itemName) {
+      const item = demandItems.find((x) => x.itemName === itemName);
+      return item ? Math.max(0, Number(item.demandQty) || 0) : 0;
     }
 
     function paint() {
@@ -755,8 +783,8 @@
               <div class="delivery-row" data-idx="${idx}">
                 <div class="form-field" style="grid-column: span 2">
                   <label>Item (for this dispatch)</label>
-                  <select class="form-input del-f" data-field="itemName">
-                    <option value="">-- All / Select Item --</option>
+                  <select class="form-input del-f" data-field="itemName" required>
+                    <option value="">-- Select Item --</option>
                     ${items.map((it)=>'<option value="'+esc(it.itemName)+'"'+(row.itemName===it.itemName?' selected':'')+'>'+esc(it.itemName)+' ('+esc(it.itemType)+')</option>').join('')}
                   </select>
                 </div>
@@ -867,7 +895,18 @@
       const addBtn = document.getElementById("del-add-split");
       if (addBtn) addBtn.onclick = () => {
         const remain = Math.max(0, d.demandQty - draft.reduce((a, x) => a + Math.max(0, Number(x.qty) || 0), 0));
-        draft.push({ id: "DEL-" + Date.now(), deliveryDate: Utils.todayISO(), billDate: Utils.todayISO(), qty: remain || "", billNo: "", transportLr: "", remarks: "", billUrl: "", attachName: "" });
+        draft.push({
+          id: "DEL-" + Date.now(),
+          itemName: demandItems.length === 1 ? demandItems[0].itemName : "",
+          deliveryDate: Utils.todayISO(),
+          billDate: Utils.todayISO(),
+          qty: remain || "",
+          billNo: "",
+          transportLr: "",
+          remarks: "",
+          billUrl: "",
+          attachName: ""
+        });
         paint();
       };
 
@@ -896,10 +935,23 @@
       document.getElementById("m-cancel").onclick = closeModal;
       document.getElementById("m-save").onclick = async () => {
         const cleaned = draft.filter((x) => (Number(x.qty) || 0) > 0);
-        const totalDel = cleaned.reduce((a, x) => a + (Number(x.qty) || 0), 0);
-        if (totalDel > d.demandQty && !confirm(`Total delivered qty (${num(totalDel)}) is higher than demand qty (${num(d.demandQty)}). Save anyway?`)) {
-          return;
+        if (demandItems.length === 1) {
+          cleaned.forEach((row) => {
+            if (!row.itemName) row.itemName = demandItems[0].itemName;
+          });
         }
+        const itemTotals = {};
+        for (const row of cleaned) {
+          if (!row.itemName || !demandItems.some((x) => x.itemName === row.itemName)) {
+            return toast("Har dispatch row me item select karein.", "warn");
+          }
+          itemTotals[row.itemName] = (itemTotals[row.itemName] || 0) + (Number(row.qty) || 0);
+        }
+        const overItem = demandItems.find((item) => (itemTotals[item.itemName] || 0) > Number(item.demandQty || 0));
+        if (overItem) {
+          return toast(`${overItem.itemName} ki dispatch qty demand qty (${num(overItem.demandQty)}) se zyada hai.`, "warn");
+        }
+        const totalDel = cleaned.reduce((a, x) => a + (Number(x.qty) || 0), 0);
         try {
           for (const path of removedBillPaths) {
             await deleteBillFile(path);
