@@ -856,8 +856,8 @@
                     <select class="form-select del-item-select" data-idx="${idx}" ${unlockedRows.has(row.id) ? "" : "disabled"}>
                       ${items.map((it) => `<option value="${esc(it.itemName)}" ${row.itemName === it.itemName ? "selected" : ""}>${esc(it.itemName)} (${esc(it.itemType)})</option>`).join("")}
                     </select>
-                    <button type="button" class="btn btn-xs btn-secondary del-item-unlock" data-idx="${idx}">
-                      ${unlockedRows.has(row.id) ? "Lock" : "Unlock"}
+                    <button type="button" class="btn btn-xs btn-secondary del-row-unlock" data-idx="${idx}">
+                      ${unlockedRows.has(row.id) ? "Lock Row" : "Unlock Row"}
                     </button>
                   </div>
                 </div>
@@ -881,7 +881,7 @@
                 ` : ""}
                 <div class="form-field">
                   <label>Qty Delivered <span class="req">*</span></label>
-                  <input type="number" min="1" class="form-input del-f" data-field="qty" value="${esc(row.qty || "")}" />
+                  <input type="number" min="1" class="form-input del-f" data-field="qty" value="${esc(row.qty || "")}" ${unlockedRows.has(row.id) ? "" : "disabled"} />
                 </div>
                 <button type="button" class="action-icon danger del-rm" data-idx="${idx}" title="Remove this delivery">${Views.ICONS.trash}</button>
                 <div class="form-field" style="grid-column: span 2">
@@ -923,7 +923,7 @@
           paint();
         });
 
-        document.querySelectorAll(".del-item-unlock").forEach((btn) => {
+        document.querySelectorAll(".del-row-unlock").forEach((btn) => {
           btn.onclick = () => {
             const idx = Number(btn.dataset.idx);
             const row = draft[idx];
@@ -942,6 +942,7 @@
             paint();
           });
         });
+
       });
 
       document.querySelectorAll(".del-f").forEach((inp) => {
