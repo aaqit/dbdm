@@ -1043,8 +1043,9 @@
         demandItems.forEach((item, index) => {
           const remain = Math.max(0, (Number(item.demandQty) || 0) - itemDeliveredQty(item.itemName));
           if (remain > 0) {
+            const id = "DEL-" + Date.now() + "-" + index;
             draft.push({
-              id: "DEL-" + Date.now() + "-" + index,
+              id,
               itemName: item.itemName,
               deliveryDate: Utils.todayISO(),
               billDate: Utils.todayISO(),
@@ -1055,6 +1056,7 @@
               billUrl: "",
               attachName: ""
             });
+            unlockedRows.add(id);
           }
         });
         paint();
@@ -1065,8 +1067,9 @@
         demandItems.forEach((item, index) => {
           const remain = Math.max(0, (Number(item.demandQty) || 0) - itemDeliveredQty(item.itemName));
           if (remain > 0) {
+            const id = "DEL-" + Date.now() + "-" + index;
             draft.push({
-              id: "DEL-" + Date.now() + "-" + index,
+              id,
               itemName: item.itemName,
               deliveryDate: Utils.todayISO(),
               billDate: Utils.todayISO(),
@@ -1077,6 +1080,7 @@
               billUrl: "",
               attachName: ""
             });
+            unlockedRows.add(id);
           }
         });
         paint();
