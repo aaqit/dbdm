@@ -52,13 +52,33 @@ window.DBM = window.DBM || {};
     return ` <span class="badge badge-danger" title="Locked — edit/dispatch band hai">🔒 LOCKED</span>`;
   }
 
+  function approvalBadge(d) {
+    const status = String(d.approvalStatus || "APPROVED").toUpperCase();
+    if (status === "PENDING") return `<span class="badge badge-warn" title="Waiting for accountant verification">PENDING APPROVAL</span>`;
+    if (status === "VERIFIED") return `<span class="badge badge-info" title="Verified by accountant; waiting for admin approval">VERIFIED</span>`;
+    if (status === "REJECTED") return `<span class="badge badge-danger" title="Demand rejected">REJECTED</span>`;
+    return `<span class="badge badge-success" title="Demand approved">APPROVED</span>`;
+  }
+
   function rowActions(d) {
     const canDel = DBM.API.can("delivery", d);
-    const canEdit = DBM.API.can("editDemand", d) || DBM.API.can("editBilling", d);
+    const canEdit = (DBM.API.can("editDemand", d) || DBM.API.can("editBilling", d))
+      && (DBM.API.role() !== "region" || d.approvalStatus === "PENDING");
     const canDelete = DBM.API.can("deleteDemand", d);
     const isAdmin = DBM.API.role() === "admin";
     const canClose = isAdmin || DBM.API.role() === "accountant";
     let lockBtn = "";
+    let approvalBtns = "";
+    if (DBM.API.can("approval") && d.approvalStatus === "PENDING") {
+      if (DBM.API.role() === "accountant") {
+        approvalBtns += `<button class="action-icon success" data-action="verify-demand" data-id="${esc(d.id)}" title="Verify demand">✓</button>`;
+      }
+      approvalBtns += `<button class="action-icon danger" data-action="reject-demand" data-id="${esc(d.id)}" title="Reject demand">✕</button>`;
+    }
+    if (DBM.API.role() === "admin" && d.approvalStatus === "VERIFIED") {
+      approvalBtns += `<button class="action-icon success" data-action="approve-demand" data-id="${esc(d.id)}" title="Final admin approval">✓</button>`;
+      approvalBtns += `<button class="action-icon danger" data-action="reject-demand" data-id="${esc(d.id)}" title="Reject demand">✕</button>`;
+    }
     if (!d.locked && canDel && d.deliveredQty > 0) {
       lockBtn = `<button class="action-icon" data-action="lock" data-id="${esc(d.id)}" title="Lock Demand (dispatch ke baad edit band)">&#128274;</button>`;
     } else if (d.locked && isAdmin) {
@@ -72,6 +92,7 @@ window.DBM = window.DBM || {};
       : "";
     return `
       <div class="cell-actions">
+        ${approvalBtns}
         ${canDel && !d.locked ? `<button class="action-icon primary" data-action="delivery" data-id="${esc(d.id)}" title="Manage Split Deliveries, Bill Attach & Billing">${ICONS.truck}</button>` : ""}
         ${closeBtn}
         ${lockBtn}
@@ -112,6 +133,29 @@ window.DBM = window.DBM || {};
     });
 
     const alerts = [];
+    const role = DBM.API.role();
+    const uid = DBM.API.user ? DBM.API.user.uid : "";
+    const unreadNotifications = (DBM.Store.state.notifications || [])
+      .filter((n) => {
+        const targetMatch = n.targetRole === "all"
+          || n.targetRole === role
+          || (role === "admin" && n.targetRole === "accountant");
+        const regionMatch = !n.targetRegion || role !== "region" || n.targetRegion === DBM.API.user.region;
+        return targetMatch && regionMatch && !(n.readBy && n.readBy[uid]);
+      })
+      .slice(0, 3);
+    unreadNotifications.forEach((n) => {
+      alerts.push(`
+        <div class="alert-bar info">
+          ${ICONS.info}
+          <div class="alert-bar-content">
+            <strong>${esc(n.type === "approval_pending" ? "Approval Required" : "Demand Update")}:</strong>
+            ${esc(n.message || n.demandId || "")}
+          </div>
+          <button class="btn btn-sm btn-secondary" data-action="mark-notification-read" data-id="${esc(n.id)}">Mark Read</button>
+        </div>
+      `);
+    });
     if (DBM.API.role() === "region" && DBM.API.user && DBM.API.user.region) {
       alerts.push(`
         <div class="alert-bar info">
@@ -524,7 +568,7 @@ window.DBM = window.DBM || {};
                     <td class="num" style="color:var(--success);font-weight:700">${num(d.deliveredQty)}</td>
                     <td class="num" style="color:${d.restQty > 0 ? "var(--warn)" : "var(--text-muted)"};font-weight:${d.restQty > 0 ? "700" : "500"}">${num(d.restQty)}</td>
                     <td>
-                      ${statusBadge(d.status)}${lockBadge(d)}${d.closeRemark ? `<div class="cell-sub" style="margin-top:4px;color:#64748b">Close Remark: ${esc(d.closeRemark)}</div>` : ""}${((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id] && ((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].text ? `<div class="cell-sub" style="margin-top:4px;color:#0f766e">Viewer Remark: ${esc(((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].text)}</div>` : ""}${((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id] && ((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].adminReply ? `<div class="cell-sub" style="margin-top:4px;color:#1d4ed8">Admin Reply: ${esc(((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].adminReply)}</div>` : ""}${Array.isArray(d.closeItems) && d.closeItems.length ? `<div class="cell-sub" style="margin-top:4px;color:#475569">Close Items: ${esc(d.closeItems.map((x)=>esc(x.itemName)+" ("+num(x.closeQty)+")").join(", "))}</div>` : ""}
+                      ${statusBadge(d.status)}${lockBadge(d)}${approvalBadge(d)}${d.closeRemark ? `<div class="cell-sub" style="margin-top:4px;color:#64748b">Close Remark: ${esc(d.closeRemark)}</div>` : ""}${((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id] && ((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].text ? `<div class="cell-sub" style="margin-top:4px;color:#0f766e">Viewer Remark: ${esc(((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].text)}</div>` : ""}${((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id] && ((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].adminReply ? `<div class="cell-sub" style="margin-top:4px;color:#1d4ed8">Admin Reply: ${esc(((DBM.Store.state && DBM.Store.state.viewerRemarks)||{})[d.id].adminReply)}</div>` : ""}${Array.isArray(d.closeItems) && d.closeItems.length ? `<div class="cell-sub" style="margin-top:4px;color:#475569">Close Items: ${esc(d.closeItems.map((x)=>esc(x.itemName)+" ("+num(x.closeQty)+")").join(", "))}</div>` : ""}
                       <div class="cell-sub" style="margin-top:3px">
                         ${(d.status === "COMPLETED" || d.status === "CLOSED")
                           ? (d.turnaroundDays !== null ? `Done in ${d.turnaroundDays}d` : "Completed")

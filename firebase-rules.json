@@ -12,18 +12,31 @@
     },
     "demands": {
       ".read": "auth != null",
-      ".write": "auth != null"
+      "$demandId": {
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'accountant' || (root.child('users').child(auth.uid).child('role').val() === 'region' && newData.child('region').val() === root.child('users').child(auth.uid).child('region').val() && newData.child('approvalStatus').val() === 'PENDING' && (!data.exists() || data.child('approvalStatus').val() === 'PENDING')))"
+      }
     },
     "masters": {
       ".read": "auth != null",
-      ".write": "auth != null"
+      "vendors": {
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+      },
+      "itemTypes": {
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+      },
+      "regions": {
+        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
+      },
+      "addressBook": {
+        ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'accountant')"
+      }
     },
     "settings": {
       ".read": "auth != null",
-      ".write": "auth != null"
+      ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'"
     },
     "logs": {
-      ".read": "auth != null",
+      ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'accountant')",
       ".write": "auth != null"
     },
     "demandViewerRemarks": {
@@ -32,6 +45,10 @@
         ".write": "auth != null",
         ".validate": "newData.hasChildren(['text','at','demandId'])"
       }
+    },
+    "notifications": {
+      ".read": "auth != null",
+      ".write": "auth != null"
     }
   }
 }

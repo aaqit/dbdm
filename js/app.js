@@ -162,6 +162,61 @@
     navigate("dashboard");
   }
 
+  function sanitizeFileName(name) {
+    return String(name || "bill")
+      .replace(/[^a-zA-Z0-9._-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "bill";
+  }
+
+  async function uploadBillFile(demandId, deliveryId, file) {
+    if (!file) return null;
+    if (file.size > 2 * 1024 * 1024) throw new Error("Bill file 2 MB se badi nahi ho sakti.");
+    if (!/^image\/|^application\/pdf$/.test(file.type)) throw new Error("Sirf image ya PDF bill allowed hai.");
+    const safeName = sanitizeFileName(file.name);
+    const path = `bills/${demandId}/${deliveryId}/${Date.now()}-${safeName}`;
+    const ref = firebase.storage().ref(path);
+    await ref.put(file);
+    return { url: await ref.getDownloadURL(), path };
+  }
+
+  async function deleteBillFile(path) {
+    if (!path) return;
+    try {
+      await firebase.storage().ref(path).delete();
+    } catch (err) {
+      if (err && err.code !== "storage/object-not-found") throw err;
+    }
+  }
+
+  function openApprovalModal(id, status) {
+    const isReject = status === "REJECTED";
+    const title = isReject ? "Reject Demand" : (status === "VERIFIED" ? "Verify Demand" : "Approve Demand");
+    openModal({
+      title,
+      subtitle: `${id} • ${isReject ? "Reason required" : "Confirm this action"}`,
+      bodyHtml: `
+        <div class="form-field full">
+          <label>${isReject ? "Rejection Reason" : "Optional Note"}</label>
+          <textarea class="form-textarea" id="approval-note" rows="4" ${isReject ? "required" : ""}></textarea>
+        </div>
+      `,
+      footerHtml: `<button class="btn btn-secondary" id="m-cancel">Cancel</button><button class="btn ${isReject ? "btn-danger" : "btn-primary"}" id="m-save">${title}</button>`
+    });
+    document.getElementById("m-cancel").onclick = closeModal;
+    document.getElementById("m-save").onclick = async () => {
+      const reason = document.getElementById("approval-note").value.trim();
+      if (isReject && !reason) return toast("Rejection reason zaroori hai.", "warn");
+      try {
+        await API.request("PUT", "/api/demands/" + encodeURIComponent(id) + "/approval", { status, reason });
+        closeModal();
+        toast(`${id} ${status.toLowerCase()}`);
+        await syncAndRender();
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    };
+  }
+
   /* ---------------- Badges & Navigation ---------------- */
   function updateBadges() {
     const all = Analytics.getEnrichedDemands(ctx.year);
@@ -363,6 +418,9 @@
       return toast("Yeh demand 🔒 LOCKED hai — ab edit nahi ho sakti. Admin pehle unlock kare.", "warn");
     }
     const role = API.role();
+    if (existing && role === "region" && existing.approvalStatus && existing.approvalStatus !== "PENDING") {
+      return toast("Approved/verified demands cannot be edited by Region users.", "warn");
+    }
     const isAccEdit = existing && role === "accountant";
     const isRegionUser = role === "region";
     const lockedRegion = isRegionUser ? API.user.region : null;
@@ -651,6 +709,7 @@
     }
 
     let draft = Utils.deepClone(d.deliveries || []);
+    const removedBillPaths = [];
 
     function paint() {
       const delivered = draft.reduce((a, x) => a + Math.max(0, Number(x.qty) || 0), 0);
@@ -753,33 +812,44 @@
       });
 
       document.querySelectorAll(".del-rm").forEach((btn) => {
-        btn.onclick = () => { draft.splice(Number(btn.dataset.idx), 1); paint(); };
+        btn.onclick = () => {
+          const removed = draft.splice(Number(btn.dataset.idx), 1)[0];
+          if (removed && removed.billStoragePath) removedBillPaths.push(removed.billStoragePath);
+          paint();
+        };
       });
 
-      // Bill attachment (file -> Base64 data URL, Firebase me save hota hai)
+      // Bill attachment (upload to Firebase Storage when deliveries are saved)
       document.querySelectorAll(".del-bill").forEach((inp) => {
         inp.addEventListener("change", () => {
           const i = Number(inp.dataset.idx);
           const file = inp.files && inp.files[0];
           if (!file) return;
-          // no file size limit (stored as attachment)
-          const reader = new FileReader();
-          reader.onload = () => {
-            draft[i].billUrl = String(reader.result || "");
-            draft[i].attachName = file.name;
-            paint();
-            toast("Bill attached: " + file.name, "info");
-          };
-          reader.onerror = () => toast("File read nahi ho payi.", "error");
-          reader.readAsDataURL(file);
+          if (file.size > 2 * 1024 * 1024) {
+            inp.value = "";
+            return toast("Bill file 2 MB se badi nahi ho sakti.", "warn");
+          }
+          if (!/^image\/|^application\/pdf$/.test(file.type)) {
+            inp.value = "";
+            return toast("Sirf image ya PDF bill allowed hai.", "warn");
+          }
+          draft[i]._billFile = file;
+          draft[i]._removeBillPath = draft[i].billStoragePath || "";
+          draft[i].attachName = file.name;
+          draft[i].billUrl = "";
+          paint();
+          toast("Bill ready for upload: " + file.name, "info");
         });
       });
 
       document.querySelectorAll(".del-bill-rm").forEach((btn) => {
         btn.onclick = () => {
           const i = Number(btn.dataset.idx);
+          draft[i]._removeBillPath = draft[i].billStoragePath || "";
           draft[i].billUrl = "";
           draft[i].attachName = "";
+          draft[i].billStoragePath = "";
+          draft[i]._billFile = null;
           paint();
         };
       });
@@ -806,6 +876,23 @@
           return;
         }
         try {
+          for (const path of removedBillPaths) {
+            await deleteBillFile(path);
+          }
+          for (const row of cleaned) {
+            if (row._billFile) {
+              const uploaded = await uploadBillFile(d.id, row.id || "DEL-" + Date.now(), row._billFile);
+              row.billUrl = uploaded.url;
+              row.billStoragePath = uploaded.path;
+              if (row._removeBillPath && row._removeBillPath !== uploaded.path) {
+                await deleteBillFile(row._removeBillPath);
+              }
+            } else if (row._removeBillPath) {
+              await deleteBillFile(row._removeBillPath);
+            }
+            delete row._billFile;
+            delete row._removeBillPath;
+          }
           if (API.isServerMode) {
             const res = await API.request("PUT", `/api/demands/${encodeURIComponent(d.id)}/deliveries`, { deliveries: cleaned });
             closeModal();
@@ -1296,6 +1383,19 @@
           const link = url.toString();
           try { await navigator.clipboard.writeText(link); toast('Track link copy ho gaya'); }
           catch (_) { prompt('Track link copy karein:', link); }
+        } else if (act === "verify-demand") {
+          openApprovalModal(id, "VERIFIED");
+        } else if (act === "approve-demand") {
+          openApprovalModal(id, "APPROVED");
+        } else if (act === "reject-demand") {
+          openApprovalModal(id, "REJECTED");
+        } else if (act === "mark-notification-read") {
+          try {
+            await API.request("PUT", "/api/notifications/" + encodeURIComponent(id) + "/read");
+            await syncAndRender();
+          } catch (err) {
+            toast(err.message, "error");
+          }
         } else if (act === "vendor-whatsapp") {
           const res = buildVendorWhatsAppMessage(b.dataset.vendor);
           openWhatsAppModal(`Vendor Reminder — ${b.dataset.vendor}`, res.message, res.phone);
@@ -1581,6 +1681,10 @@
             render();
           });
           Store.watchViewerRemarks(() => {
+            if (document.getElementById("app-shell").hidden) return;
+            render();
+          });
+          Store.watchNotifications(() => {
             if (document.getElementById("app-shell").hidden) return;
             render();
           });

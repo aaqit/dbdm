@@ -109,12 +109,15 @@
 
     function renderDemand(d, viewerRemark, adminInfo){
       const items = Array.isArray(d.items) && d.items.length ? d.items : [{itemType:d.itemType||'-', itemName:d.itemName||'-', demandQty:d.demandQty||0}];
-      const deliveries = (d.deliveries||[]).slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+      const deliveries = (d.deliveries||[]).slice().sort((a,b)=>String(a.deliveryDate||a.date||'').localeCompare(String(b.deliveryDate||b.date||'')));
       const statusCls = 's-' + esc(d.status);
-      const billHtml = d.billAttachment && d.billAttachment.dataUrl
-        ? (d.billAttachment.isImage
-          ? '<div><div class="muted" style="margin-bottom:8px">'+esc(d.billAttachment.name||'Bill')+'</div><img src="'+d.billAttachment.dataUrl+'" alt="Bill" style="max-width:100%;border:1px solid var(--line);border-radius:10px"/></div>'
-          : '<div class="row"><span class="pill">'+esc(d.billAttachment.name||'Bill attachment')+'</span><a class="btn secondary" href="'+d.billAttachment.dataUrl+'" download="'+esc(d.billAttachment.name||'bill')+'" target="_blank">Download / Open</a></div>')
+      const deliveryBills = deliveries.filter((x) => x.billUrl);
+      const legacyBill = d.billAttachment && d.billAttachment.dataUrl;
+      const billHtml = deliveryBills.length || legacyBill
+        ? (legacyBill
+          ? '<div class="row"><span class="pill">'+esc(d.billAttachment.name||'Legacy bill')+'</span><a class="btn secondary" href="'+d.billAttachment.dataUrl+'" download="'+esc(d.billAttachment.name||'bill')+'" target="_blank">Download / Open</a></div>'
+          : '')
+          + deliveryBills.map((x) => '<div class="row" style="margin-top:8px"><span class="pill">'+esc(x.attachName||'Bill attachment')+'</span><a class="btn secondary" href="'+esc(x.billUrl)+'" target="_blank" rel="noopener">Download / Open</a></div>').join('')
         : '<div class="empty">Bill attach nahi hai.</div>';
       const vrText = (viewerRemark && viewerRemark.text) ? viewerRemark.text : '';
       const arText = (viewerRemark && viewerRemark.adminReply) ? viewerRemark.adminReply : '';
@@ -164,7 +167,7 @@
         + '<div class="card"><div class="section-title">Dispatch / Delivery History</div>'
         + (deliveries.length
           ? '<table><thead><tr><th>#</th><th>Date</th><th>Item</th><th>Qty</th><th>Challan</th><th>Receiver</th><th>Note</th></tr></thead><tbody>'
-            + deliveries.map((x,i)=>'<tr><td>'+(i+1)+'</td><td>'+fmtDate(x.date)+'</td><td>'+esc(x.itemName || d.itemName || '-')+'</td><td>'+num(x.qty)+'</td><td>'+esc(x.challanNo||'-')+'</td><td>'+esc(x.receiver||'-')+'</td><td>'+esc(x.note||'-')+'</td></tr>').join('')
+            + deliveries.map((x,i)=>'<tr><td>'+(i+1)+'</td><td>'+fmtDate(x.deliveryDate||x.date)+'</td><td>'+esc(x.itemName || d.itemName || '-')+'</td><td>'+num(x.qty)+'</td><td>'+esc(x.billNo||x.challanNo||'-')+'</td><td>'+esc(x.transportLr||x.receiver||'-')+'</td><td>'+esc(x.remarks||x.note||'-')+'</td></tr>').join('')
             + '</tbody></table>'
           : '<div class="empty">Abhi tak koi dispatch entry nahi hai.</div>')
         + '</div>'

@@ -26,7 +26,10 @@ README.md
 - **Roles:** Admin (full), Accountant (deliveries/billing/export), Region User (sirf apna region).
 - **Live realtime sync:** ek user data badle to doosre ke browser me turant update ho jata hai.
 - **Demand Register, Split Deliveries, Billing, Dispatch View, Monthly Report, Boxes, Items, Vendors, Master Data, Users, Backup & Logs.**
-- **Dispatch Bill Attachment:** har delivery row me bill ki photo/PDF attach karein (max 2 MB). Bill `deliveries[].billUrl` (Base64 data URL) + `attachName` me save hota hai.
+- **Dispatch Bill Attachment:** har delivery row me bill ki photo/PDF attach karein (max 2 MB). Bill Firebase Storage par save hota hai; URL/path Realtime Database me store hota hai.
+- **Approval Workflow:** Region demand create karta hai; Accountant verify karta hai; Admin final approve/reject karta hai.
+- **In-App Notifications:** Pending approvals, approval/rejection updates aur overdue reminders dashboard par dikhte hain.
+- **Firebase Storage Bills:** Bill image/PDF 2 MB tak Firebase Storage par save hoti hai; Realtime Database me URL/path save hota hai.
 - **Lock after Dispatch:**
   - Poori quantity deliver hone par demand **auto-lock** ho jati hai.
   - Partial dispatch ke baad **🔒 Lock** button se manually lock kar sakte hain (Admin/Accountant).
@@ -46,40 +49,12 @@ Firebase Console → **Authentication** → Get started → **Sign-in method** �
 **Authentication → Users → Add user** → admin ka email + password daalein → banane ke baad us user ka **UID** copy karein.
 
 ### 3. Realtime Database + Rules
-**Realtime Database** → Create Database (agar pehle se nahi hai; koi bhi nearby region) → **Rules** tab → ye poore rules paste karke **Publish** karein:
+**Realtime Database** → Create Database (agar pehle se nahi hai; koi bhi nearby region) → **Rules** tab → project ki `firebase-rules.json` file ke rules paste karke **Publish** karein.
 
-```json
-{
-  "rules": {
-    "users": {
-      ".read": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
-      "$uid": {
-        ".read": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin')",
-        ".write": "auth != null && root.child('users').child(auth.uid).child('role').val() === 'admin'",
-        "lastLoginAt": {
-          ".write": "auth != null && auth.uid === $uid"
-        }
-      }
-    },
-    "demands": {
-      ".read": "auth != null",
-      ".write": "auth != null"
-    },
-    "masters": {
-      ".read": "auth != null",
-      ".write": "auth != null"
-    },
-    "settings": {
-      ".read": "auth != null",
-      ".write": "auth != null"
-    },
-    "logs": {
-      ".read": "auth != null",
-      ".write": "auth != null"
-    }
-  }
-}
-```
+Updated rules Admin, Accountant aur Region access ko separate karte hain. Region sirf apne assigned region ki pending demand create/edit kar sakta hai.
+
+### 3A. Firebase Storage Rules
+Firebase Console → **Storage** → **Rules** tab → `firebase-storage.rules` ka content publish karein. Ye bill upload ko image/PDF aur maximum 2 MB tak limit karta hai.
 
 ### 4. Admin ki Profile Entry Banayein
 **Realtime Database → Data** tab → `users/{UID}` node banayein. Aasan tareeqa: Data tab ke **⋮ (3-dot) menu → Import JSON** se ye file import karein (pehle `PASTE_ADMIN_UID_HERE` ki jagah apna UID aur email daalein):
@@ -112,10 +87,11 @@ Firebase Console → **Authentication** → Get started → **Sign-in method** �
 ## Kaam Kaise Karta Hai (Data Structure)
 
 - `users/{uid}` → `{ id, uid, email, username, fullName, role, region, active, createdAt, lastLoginAt }`
-- `demands/{id}` → poora demand record (id `DB-YYYY-0001`), `deliveries: [{ id, deliveryDate, billDate, qty, billNo, transportLr, remarks, billUrl, attachName }]`, `locked: true/false`, `lockedAt`, `lockedBy`
+- `demands/{id}` → poora demand record (id `DB-YYYY-0001`), `deliveries: [{ id, deliveryDate, billDate, qty, billNo, transportLr, remarks, billUrl, attachName, billStoragePath }]`, `approvalStatus`, `approvalHistory`, `locked: true/false`, `lockedAt`, `lockedBy`
 - `masters` → `{ vendors, itemTypes, regions, addressBook }`
 - `settings` → `{ orgName, fyLabel, overdueDaysThreshold, monthlyMode }`
 - `logs` → audit trail (latest 200 shown on Backup screen)
+- `notifications` → approval, rejection aur status notifications (`targetRole`, `targetRegion`, `readBy`)
 
 ## Zaroori Notes
 
@@ -123,6 +99,6 @@ Firebase Console → **Authentication** → Get started → **Sign-in method** �
 - Existing user ka password bhool jaye to Admin us user ko edit karke **Send Password Reset Email** bhej sakta hai; user khud **Change Password** se password badal sakta hai.
 - User ko **Disable** (trash icon) karne par uska login block ho jata hai. Firebase Auth account console se hi delete hota hai (client app se delete possible nahi).
 - Region user sirf apne region ki demands dekhta/banata/edita hai.
-- Bill attachment max 2 MB (image ya PDF).
-- Realtime Database rules har logged-in user ko demands/masters/settings/logs read-write allow karte hain; role ke hisaab se restrictions app ke andar lagti hain.
+- Bill attachment max 2 MB (image ya PDF) aur Firebase Storage par save hoti hai.
+- Realtime Database rules role-based access enforce karte hain; `firebase-rules.json` publish karna zaroori hai.
 - Agar login par "Firebase Console me Email/Password sign-in enable karein" jaisa error aaye to Step 1 dobara check karein.

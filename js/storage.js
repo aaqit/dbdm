@@ -233,7 +233,7 @@ window.DBM = window.DBM || {};
       const r = this.role();
       if (r === "admin") return true;
       if (r === "accountant") {
-        if (["delivery", "editBilling", "addressBook", "export", "logs", "print", "whatsapp", "viewMasters"].includes(perm)) return true;
+        if (["delivery", "editBilling", "addressBook", "export", "logs", "print", "whatsapp", "viewMasters", "approval"].includes(perm)) return true;
         return false;
       }
       if (r === "region") {
@@ -316,12 +316,27 @@ window.DBM = window.DBM || {};
           remarks: String(body.remarks || "").trim(),
           deliveries: [],
           locked: false,
+          approvalStatus: this.role() === "region" ? "PENDING" : "APPROVED",
+          approvalHistory: [],
           createdBy: this.user ? (this.user.username || this.user.email) : "",
           createdAt: now,
           updatedAt: now
         };
         await db.ref("demands/" + id).set(record);
         Store.state.demands.push(record);
+        const notificationId = "NOT-" + Date.now();
+        const notification = {
+          id: notificationId,
+          type: "approval_pending",
+          demandId: id,
+          targetRole: "accountant",
+          targetRegion: region,
+          message: `New demand ${id} needs verification (${region}).`,
+          createdAt: now,
+          readBy: {}
+        };
+        await db.ref("notifications/" + notificationId).set(notification);
+        Store.state.notifications = [notification].concat(Store.state.notifications || []);
 
         if (body.saveToAddressBook && (record.billingAddress || record.shippingAddress)) {
           const m = Store.state.masters;
@@ -401,6 +416,9 @@ window.DBM = window.DBM || {};
 
         if (role === "region") {
           if (existing.region !== this.user.region) throw new Error("You can only edit demands from your assigned region.");
+          if (existing.approvalStatus && existing.approvalStatus !== "PENDING") {
+            throw new Error("Approved/verified demands cannot be edited by Region users.");
+          }
           if (deliveredQtyOf(existing) >= existing.demandQty && existing.demandQty > 0) {
             throw new Error("Completed demands cannot be edited by Region users.");
           }
@@ -434,6 +452,76 @@ window.DBM = window.DBM || {};
         }
 
         throw new Error("Aapko edit karne ki permission nahi hai.");
+      }
+
+      const approvalMatch = path.match(/^\/api\/demands\/([^/]+)\/approval$/);
+      if (approvalMatch && method === "PUT") {
+        const id = decodeURIComponent(approvalMatch[1]);
+        const existing = Store.findDemand(id);
+        if (!existing) throw new Error("Demand not found.");
+        if (!(this.role() === "admin" || this.role() === "accountant")) {
+          throw new Error("Sirf Admin/Accountant approval action kar sakte hain.");
+        }
+        const requested = String(body.status || "").toUpperCase();
+        let nextStatus = "";
+        if (this.role() === "accountant") {
+          if (!["VERIFIED", "REJECTED"].includes(requested)) {
+            throw new Error("Accountant sirf Verify ya Reject kar sakta hai.");
+          }
+          nextStatus = requested;
+        } else {
+          if (!["APPROVED", "REJECTED"].includes(requested)) {
+            throw new Error("Admin sirf Approve ya Reject kar sakta hai.");
+          }
+          nextStatus = requested;
+        }
+        const reason = String(body.reason || "").trim();
+        if (nextStatus === "REJECTED" && !reason) {
+          throw new Error("Rejection reason zaroori hai.");
+        }
+        const now = new Date().toISOString();
+        const history = Array.isArray(existing.approvalHistory) ? existing.approvalHistory.slice() : [];
+        history.push({
+          status: nextStatus,
+          reason,
+          by: this.user ? (this.user.fullName || this.user.email || this.user.username) : "",
+          role: this.role(),
+          at: now
+        });
+        const updated = Object.assign({}, existing, {
+          approvalStatus: nextStatus,
+          approvalHistory: history,
+          updatedAt: now
+        });
+        await db.ref("demands/" + id).set(updated);
+        Store.replaceDemand(updated);
+        const notificationId = "NOT-" + Date.now();
+        const notification = {
+          id: notificationId,
+          type: nextStatus === "REJECTED" ? "demand_rejected" : "demand_status",
+          demandId: id,
+          targetRole: "region",
+          targetRegion: existing.region,
+          message: `${id} ${nextStatus.toLowerCase()}${reason ? ": " + reason : ""}`,
+          createdAt: now,
+          readBy: {}
+        };
+        await db.ref("notifications/" + notificationId).set(notification);
+        Store.state.notifications = [notification].concat(Store.state.notifications || []);
+        await Store.log("DEMAND_APPROVAL", `${nextStatus} ${id} by ${this.role()}`);
+        return { demand: updated };
+      }
+
+      const notificationReadMatch = path.match(/^\/api\/notifications\/([^/]+)\/read$/);
+      if (notificationReadMatch && method === "PUT") {
+        const id = decodeURIComponent(notificationReadMatch[1]);
+        if (!this.user || !this.user.uid) throw new Error("User session not found.");
+        await db.ref("notifications/" + id + "/readBy/" + this.user.uid).set(true);
+        const notification = (Store.state.notifications || []).find((n) => n.id === id);
+        if (notification) {
+          notification.readBy = Object.assign({}, notification.readBy || {}, { [this.user.uid]: true });
+        }
+        return { ok: true };
       }
 
       if (demMatch && method === "DELETE") {
@@ -515,7 +603,8 @@ window.DBM = window.DBM || {};
               transportLr: String(x.transportLr || "").trim(),
               remarks: String(x.remarks || "").trim(),
               billUrl: String(x.billUrl || ""),
-              attachName: String(x.attachName || "")
+              attachName: String(x.attachName || ""),
+              billStoragePath: String(x.billStoragePath || "")
             }))
           : [];
 
@@ -839,11 +928,15 @@ window.DBM = window.DBM || {};
       let lSnap = null;
       let uSnap = null;
       let vrSnap = null;
+      let nSnap = null;
       try {
         lSnap = await db.ref("logs").orderByKey().limitToLast(200).once("value");
       } catch (e) { console.warn("Logs read skipped:", e.message || e); }
       try {
         vrSnap = await db.ref("demandViewerRemarks").once("value");
+      } catch (e) { /* optional */ }
+      try {
+        nSnap = await db.ref("notifications").once("value");
       } catch (e) { /* optional */ }
       if (isAdmin) {
         try {
@@ -868,6 +961,10 @@ window.DBM = window.DBM || {};
       const logs = Object.entries(logsVal)
         .map(([key, l]) => Object.assign({ id: key }, l))
         .sort((a, b) => String(b.ts || "").localeCompare(String(a.ts || "")));
+      const notificationsVal = (nSnap && nSnap.val()) || {};
+      const notifications = Object.entries(notificationsVal)
+        .map(([key, n]) => Object.assign({ id: key }, n))
+        .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
 
       const mastersVal = Object.assign({}, deepClone(DBM.DEFAULT_MASTERS), mSnap.val() || {});
       if (!mastersVal.addressBook) mastersVal.addressBook = deepClone(DBM.DEFAULT_MASTERS.addressBook);
@@ -890,6 +987,7 @@ window.DBM = window.DBM || {};
         users,
         settings: Object.assign({}, DEFAULT_SETTINGS, sSnap.val() || {}),
         logs: API.role() === "region" ? [] : logs,
+        notifications,
         viewerRemarks: (vrSnap && vrSnap.val()) || {}
       };
       return this.state;
@@ -916,6 +1014,17 @@ window.DBM = window.DBM || {};
           if (typeof onChange === "function") onChange();
         }, (err) => console.warn("Viewer remarks listener skipped:", err && err.message));
       } catch (e) { /* optional */ }
+    },
+
+    watchNotifications(onChange) {
+      db.ref("notifications").on("value", (snap) => {
+        if (!Store.state) return;
+        const val = snap.val() || {};
+        Store.state.notifications = Object.entries(val)
+          .map(([key, n]) => Object.assign({ id: key }, n))
+          .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+        if (typeof onChange === "function") onChange();
+      }, (err) => console.warn("Notifications listener skipped:", err && err.message));
     },
 
     unwatchDemands() {
