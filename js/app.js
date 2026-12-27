@@ -775,6 +775,18 @@
       }, 0);
     }
 
+    function itemClosedQty(itemName) {
+      return (d.closeItems || []).reduce((sum, close) => {
+        if (close.itemName === itemName) return sum + (Number(close.closeQty) || 0);
+        return sum;
+      }, 0);
+    }
+
+    function itemRemainingQty(itemName) {
+      const item = demandItems.find((x) => x.itemName === itemName);
+      return Math.max(0, (Number(item && item.demandQty) || 0) - itemDeliveredQty(itemName) - itemClosedQty(itemName));
+    }
+
     function paint() {
       if (demandItems.length === 1) {
         draft.forEach((row) => {
@@ -787,14 +799,15 @@
       const over = delivered + closedQty > d.demandQty;
 
       const items = demandItems;
-      const closeByItem = {};
-      (d.closeItems || []).forEach((close) => {
-        closeByItem[close.itemName] = (closeByItem[close.itemName] || 0) + (Number(close.closeQty) || 0);
-      });
       const itemsHtml = items.map((it) => {
-        const remaining = Math.max(0, Number(it.demandQty || 0) - itemDeliveredQty(it.itemName) - (closeByItem[it.itemName] || 0));
+        const remaining = itemRemainingQty(it.itemName);
         return '<span class="badge badge-info" style="margin:2px 4px 2px 0">'+esc(it.itemName)+' ('+esc(it.itemType)+') • Remaining '+num(remaining)+'</span>';
       }).join('');
+      const closeHtml = (d.closeItems || []).length
+        ? `<div class="alert-bar info" style="margin-bottom:12px">
+            <div class="alert-bar-content"><strong>Closed Items:</strong> ${d.closeItems.map((x) => esc(x.itemName) + " × " + num(x.closeQty)).join(", ")}</div>
+          </div>`
+        : "";
       const bodyHtml = `
         <div class="delivery-summary-strip">
           <div><span>Demand ID</span><strong style="font-size:15px;font-family:var(--mono)">${esc(d.id)}</strong></div>
@@ -807,6 +820,7 @@
           <div><strong>${esc(d.division)}</strong> (${esc(d.vendor)})</div>
           <div style="margin-top:6px"><span style="font-weight:600;color:var(--text)">Items:</span> ${itemsHtml}</div>
         </div>
+        ${closeHtml}
 
         <div class="delivery-bill-strip" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt)">
           <div class="form-field" style="margin:0">
@@ -854,7 +868,10 @@
                   <label>Item</label>
                   <div style="display:flex;gap:6px;align-items:center">
                     <select class="form-select del-item-select" data-idx="${idx}" ${unlockedRows.has(row.id) ? "" : "disabled"}>
-                      ${items.map((it) => `<option value="${esc(it.itemName)}" ${row.itemName === it.itemName ? "selected" : ""}>${esc(it.itemName)} (${esc(it.itemType)})</option>`).join("")}
+                      ${items
+                        .filter((it) => it.itemName === row.itemName || itemRemainingQty(it.itemName) > 0)
+                        .map((it) => `<option value="${esc(it.itemName)}" ${row.itemName === it.itemName ? "selected" : ""}>${esc(it.itemName)} (${esc(it.itemType)}) • Remaining ${num(itemRemainingQty(it.itemName))}</option>`)
+                        .join("")}
                     </select>
                     <button type="button" class="btn btn-xs btn-secondary del-row-unlock" data-idx="${idx}">
                       ${unlockedRows.has(row.id) ? "Lock Row" : "Unlock Row"}
@@ -1041,7 +1058,7 @@
       const addBtn = document.getElementById("del-add-split");
       if (addBtn) addBtn.onclick = () => {
         demandItems.forEach((item, index) => {
-          const remain = Math.max(0, (Number(item.demandQty) || 0) - itemDeliveredQty(item.itemName));
+          const remain = itemRemainingQty(item.itemName);
           if (remain > 0) {
             const id = "DEL-" + Date.now() + "-" + index;
             draft.push({
@@ -1065,7 +1082,7 @@
       const fullBtn = document.getElementById("del-mark-full");
       if (fullBtn) fullBtn.onclick = () => {
         demandItems.forEach((item, index) => {
-          const remain = Math.max(0, (Number(item.demandQty) || 0) - itemDeliveredQty(item.itemName));
+          const remain = itemRemainingQty(item.itemName);
           if (remain > 0) {
             const id = "DEL-" + Date.now() + "-" + index;
             draft.push({
@@ -1374,9 +1391,13 @@
       }
       return sum;
     }, 0);
+    const itemClosed = (itemName) => (d.closeItems || []).reduce((sum, close) => {
+      return close.itemName === itemName ? sum + (Number(close.closeQty) || 0) : sum;
+    }, 0);
     const itemSummaryRows = itemRows.map((item) => {
       const delivered = itemDelivered(item.itemName);
-      return `<tr><td>${esc(item.itemType || d.itemType || "—")}</td><td><strong>${esc(item.itemName || "—")}</strong></td><td class="num">${num(item.demandQty)}</td><td class="num">${num(delivered)}</td><td class="num"><strong>${num(Math.max(0, Number(item.demandQty || 0) - delivered))}</strong></td></tr>`;
+      const closed = itemClosed(item.itemName);
+      return `<tr><td>${esc(item.itemType || d.itemType || "—")}</td><td><strong>${esc(item.itemName || "—")}</strong></td><td class="num">${num(item.demandQty)}</td><td class="num">${num(delivered)}</td><td class="num">${num(closed)}</td><td class="num"><strong>${num(Math.max(0, Number(item.demandQty || 0) - delivered - closed))}</strong></td></tr>`;
     }).join("");
     area.innerHTML = `
       <div class="print-header">
@@ -1392,7 +1413,7 @@
         <div class="print-box"><h4>Summary</h4>Priority: ${esc(d.priority || "Normal")}\nRemarks: ${esc(d.remarks || "—")}\nTotal Demand: <strong>${num(d.demandQty)}</strong></div>
       </div>
       <table class="print-table">
-        <thead><tr><th>Item Type</th><th>Item Name</th><th class="num">Demand Qty</th><th class="num">Delivered Qty</th><th class="num">Balance Qty</th></tr></thead>
+        <thead><tr><th>Item Type</th><th>Item Name</th><th class="num">Demand Qty</th><th class="num">Delivered Qty</th><th class="num">Closed Qty</th><th class="num">Balance Qty</th></tr></thead>
         <tbody>${itemSummaryRows}</tbody>
       </table>
       <table class="print-table">
