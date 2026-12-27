@@ -2112,6 +2112,9 @@ table.data-table tbody tr.row-overdue {
   .topbar {
     padding: 12px 14px;
   }
+  .delivery-bill-strip {
+    grid-template-columns: 1fr !important;
+  }
   .content {
     padding: 14px;
   }

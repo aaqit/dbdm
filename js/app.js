@@ -340,7 +340,9 @@
       ? d.items.map((it) => ({
           itemType: it.itemType || d.itemType || itemTypes[0] || "BOX",
           itemName: it.itemName || d.itemName || "",
-          closeQty: Math.max(0, Number(it.demandQty || 0) - (deliveredByItem[it.itemName] || 0))
+          closeQty: d.closedManually && Array.isArray(d.closeItems)
+            ? (d.closeItems.find((x) => x.itemName === it.itemName)?.closeQty || "")
+            : ""
         }))
       : [{ itemType: d.itemType || itemTypes[0] || "BOX", itemName: d.itemName || "", closeQty: Math.max(0, Number(d.restQty || 0)) || Number(d.demandQty || 0) }];
 
@@ -418,13 +420,13 @@
       if (extraItem) return toast(`${extraItem.itemName} demand item nahi hai.`, "warn");
       const missingItem = items.find((x) => x.closeQty > 0 && !requestedByItem[x.itemName]);
       if (missingItem) return toast(`${missingItem.itemName} ki close qty daalein.`, "warn");
-      const invalid = items.find((it) => (requestedByItem[it.itemName] || 0) > it.closeQty);
-      if (invalid) {
-        return toast(`${invalid.itemName} close qty remaining qty (${num(invalid.closeQty)}) se zyada hai.`, "warn");
+      const invalidItem = items.find((it) => (requestedByItem[it.itemName] || 0) > Number(it.demandQty || 0));
+      if (invalidItem) {
+        return toast(`${invalidItem.itemName} close qty demand qty (${num(invalidItem.demandQty)}) se zyada hai.`, "warn");
       }
       const closeTotal = closeItems.reduce((a, x) => a + x.closeQty, 0);
-      if (closeTotal !== d.restQty) {
-        return toast(`Close qty total (${num(closeTotal)}) remaining qty (${num(d.restQty)}) ke barabar hona chahiye.`, "warn");
+      if (closeTotal > d.demandQty) {
+        return toast(`Close qty total (${num(closeTotal)}) demand qty (${num(d.demandQty)}) se zyada hai.`, "warn");
       }
       try {
         await API.request("PUT", "/api/demands/" + encodeURIComponent(id) + "/close", { closed: true, remark, closeItems });
@@ -738,6 +740,12 @@
     const demandItems = (Array.isArray(d.items) && d.items.length)
       ? d.items
       : [{ itemType: d.itemType, itemName: d.itemName, demandQty: d.demandQty }];
+    const firstDelivery = draft[0] || {};
+    const sharedBill = {
+      billDate: firstDelivery.billDate || Utils.todayISO(),
+      billNo: firstDelivery.billNo || "",
+      transportLr: firstDelivery.transportLr || ""
+    };
 
     function itemDeliveredQty(itemName) {
       return draft.reduce((sum, row) => {
@@ -781,6 +789,21 @@
           <div style="margin-top:6px"><span style="font-weight:600;color:var(--text)">Items:</span> ${itemsHtml}</div>
         </div>
 
+        <div class="delivery-bill-strip" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt)">
+          <div class="form-field" style="margin:0">
+            <label>Bill Date</label>
+            <input type="date" class="form-input shared-bill" data-field="billDate" value="${esc(sharedBill.billDate)}" />
+          </div>
+          <div class="form-field" style="margin:0">
+            <label>Bill / Invoice No.</label>
+            <input type="text" class="form-input shared-bill" data-field="billNo" placeholder="One bill number for all items" value="${esc(sharedBill.billNo)}" />
+          </div>
+          <div class="form-field" style="margin:0">
+            <label>Transport / LR No.</label>
+            <input type="text" class="form-input shared-bill" data-field="transportLr" placeholder="One LR for all items" value="${esc(sharedBill.transportLr)}" />
+          </div>
+        </div>
+
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
           <div style="font-size:12px;color:var(--text-muted)">Dispatch entries (multi-item demand supported)</div>
           <div style="display:flex;gap:8px">
@@ -796,6 +819,7 @@
                 <div class="form-field" style="grid-column: span 2">
                   <label>Item</label>
                   <div class="form-input" style="display:flex;align-items:center;background:var(--surface-alt);font-weight:700">
+                    <span style="width:18px;height:18px;margin-right:7px;color:var(--primary-text)">${Views.ICONS.box}</span>
                     ${esc(row.itemName || "Item missing")}
                   </div>
                   <span class="form-hint">Remaining: ${num(Math.max(0, itemDemandQty(row.itemName) - itemDeliveredQty(row.itemName)))}</span>
@@ -805,22 +829,10 @@
                   <input type="date" class="form-input del-f" data-field="deliveryDate" value="${esc(row.deliveryDate || "")}" />
                 </div>
                 <div class="form-field">
-                  <label>Bill Date</label>
-                  <input type="date" class="form-input del-f" data-field="billDate" value="${esc(row.billDate || "")}" />
-                </div>
-                <div class="form-field">
                   <label>Qty Delivered <span class="req">*</span></label>
                   <input type="number" min="1" class="form-input del-f" data-field="qty" value="${esc(row.qty || "")}" />
                 </div>
                 <button type="button" class="action-icon danger del-rm" data-idx="${idx}" title="Remove this delivery">${Views.ICONS.trash}</button>
-                <div class="form-field">
-                  <label>Bill / Invoice No.</label>
-                  <input type="text" class="form-input del-f" data-field="billNo" placeholder="Optional" value="${esc(row.billNo || "")}" />
-                </div>
-                <div class="form-field">
-                  <label>Transport / LR No.</label>
-                  <input type="text" class="form-input del-f" data-field="transportLr" placeholder="Optional" value="${esc(row.transportLr || "")}" />
-                </div>
                 <div class="form-field" style="grid-column: span 2">
                   <label>Remarks</label>
                   <input type="text" class="form-input del-f" data-field="remarks" placeholder="Receiver / notes" value="${esc(row.remarks || "")}" />
@@ -855,6 +867,12 @@
           const i = Number(inp.closest(".delivery-row").dataset.idx);
           const f = inp.dataset.field;
           draft[i][f] = f === "qty" ? Number(inp.value) || 0 : inp.value;
+        });
+
+        document.querySelectorAll(".shared-bill").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            sharedBill[inp.dataset.field] = inp.value;
+          });
         });
         if (inp.dataset.field === "qty" || inp.dataset.field === "deliveryDate") {
           inp.addEventListener("change", paint);
@@ -956,18 +974,18 @@
             if (!row.itemName) row.itemName = demandItems[0].itemName;
           });
         }
-        const itemTotals = {};
         for (const row of cleaned) {
           if (!row.itemName || !demandItems.some((x) => x.itemName === row.itemName)) {
             return toast("Har dispatch row me item select karein.", "warn");
           }
-          itemTotals[row.itemName] = (itemTotals[row.itemName] || 0) + (Number(row.qty) || 0);
-        }
-        const overItem = demandItems.find((item) => (itemTotals[item.itemName] || 0) > Number(item.demandQty || 0));
-        if (overItem) {
-          return toast(`${overItem.itemName} ki dispatch qty demand qty (${num(overItem.demandQty)}) se zyada hai.`, "warn");
+          row.billDate = sharedBill.billDate;
+          row.billNo = sharedBill.billNo;
+          row.transportLr = sharedBill.transportLr;
         }
         const totalDel = cleaned.reduce((a, x) => a + (Number(x.qty) || 0), 0);
+        if (totalDel > d.demandQty) {
+          return toast(`Total dispatch qty (${num(totalDel)}) demand qty (${num(d.demandQty)}) se zyada hai.`, "warn");
+        }
         try {
           for (const path of removedBillPaths) {
             await deleteBillFile(path);

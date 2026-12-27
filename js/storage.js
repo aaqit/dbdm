@@ -577,17 +577,6 @@ window.DBM = window.DBM || {};
           const demandItems = Array.isArray(existing.items) && existing.items.length
             ? existing.items
             : [{ itemType: existing.itemType, itemName: existing.itemName, demandQty: existing.demandQty }];
-          const deliveredByItem = {};
-          (Array.isArray(existing.deliveries) ? existing.deliveries : []).forEach((del) => {
-            const name = String(del.itemName || "").trim();
-            if (name) deliveredByItem[name] = (deliveredByItem[name] || 0) + (Number(del.qty) || 0);
-          });
-          if (demandItems.length === 1) {
-            deliveredByItem[demandItems[0].itemName] = (deliveredByItem[demandItems[0].itemName] || 0)
-              + (Array.isArray(existing.deliveries) ? existing.deliveries : [])
-                .filter((x) => !String(x.itemName || "").trim())
-                .reduce((a, x) => a + (Number(x.qty) || 0), 0);
-          }
           const closeByItem = {};
           closeItems.forEach((x) => {
             closeByItem[x.itemName] = (closeByItem[x.itemName] || 0) + x.closeQty;
@@ -595,22 +584,13 @@ window.DBM = window.DBM || {};
           const demandItemNames = demandItems.map((x) => x.itemName);
           const extraItem = closeItems.find((x) => !demandItemNames.includes(x.itemName));
           if (extraItem) throw new Error(`${extraItem.itemName} demand item nahi hai.`);
-          const missingItem = demandItems.find((item) => {
-            const remaining = Math.max(0, (Number(item.demandQty) || 0) - (deliveredByItem[item.itemName] || 0));
-            return remaining > 0 && !closeByItem[item.itemName];
-          });
-          if (missingItem) throw new Error(`${missingItem.itemName} ki close qty zaroori hai.`);
           const invalid = demandItems.find((item) => {
-            const remaining = Math.max(0, (Number(item.demandQty) || 0) - (deliveredByItem[item.itemName] || 0));
-            return (closeByItem[item.itemName] || 0) > remaining;
+            return (closeByItem[item.itemName] || 0) > (Number(item.demandQty) || 0);
           });
-          if (invalid) throw new Error(`${invalid.itemName} close qty remaining qty se zyada hai.`);
+          if (invalid) throw new Error(`${invalid.itemName} close qty demand qty se zyada hai.`);
           const closeTotal = closeItems.reduce((a, x) => a + x.closeQty, 0);
-          const deliveredTotal = (Array.isArray(existing.deliveries) ? existing.deliveries : [])
-            .reduce((a, x) => a + (Number(x.qty) || 0), 0);
-          const remainingTotal = Math.max(0, (Number(existing.demandQty) || 0) - deliveredTotal);
-          if (closeTotal !== remainingTotal) {
-            throw new Error(`Close qty total (${closeTotal}) remaining qty (${remainingTotal}) ke barabar hona chahiye.`);
+          if (closeTotal > (Number(existing.demandQty) || 0)) {
+            throw new Error(`Close qty total (${closeTotal}) demand qty se zyada hai.`);
           }
         }
         const now = new Date().toISOString();
@@ -637,13 +617,17 @@ window.DBM = window.DBM || {};
         if (!existing) throw new Error("Demand not found.");
         if (existing.locked) throw new Error("Yeh demand LOCKED hai — dispatch/edit band hai.");
 
+        const demandItems = Array.isArray(existing.items) && existing.items.length
+          ? existing.items
+          : [{ itemType: existing.itemType, itemName: existing.itemName, demandQty: existing.demandQty }];
         const deliveries = Array.isArray(body.deliveries)
           ? body.deliveries.filter((x) => (Number(x.qty) || 0) > 0).map((x) => ({
               id: x.id || "DEL-" + Date.now() + "-" + Math.floor(Math.random() * 1000),
               deliveryDate: String(x.deliveryDate || "").trim(),
               billDate: String(x.billDate || "").trim(),
               qty: Number(x.qty) || 0,
-              itemName: String(x.itemName || "").trim(),
+              itemName: String(x.itemName || "").trim()
+                || (demandItems.length === 1 ? demandItems[0].itemName : ""),
               billNo: String(x.billNo || "").trim(),
               transportLr: String(x.transportLr || "").trim(),
               remarks: String(x.remarks || "").trim(),
@@ -654,6 +638,13 @@ window.DBM = window.DBM || {};
           : [];
 
         const totalDel = deliveries.reduce((a, x) => a + x.qty, 0);
+        if (totalDel > (Number(existing.demandQty) || 0)) {
+          throw new Error(`Total dispatch qty (${totalDel}) demand qty (${existing.demandQty}) se zyada hai.`);
+        }
+        const invalidItem = deliveries.find((x) => !demandItems.some((item) => item.itemName === x.itemName));
+        if (invalidItem) {
+          throw new Error(`Dispatch item "${invalidItem.itemName || "missing"}" demand item nahi hai.`);
+        }
         const autoLock = existing.demandQty > 0 && totalDel >= existing.demandQty;
 
         const updated = Object.assign({}, existing, {
