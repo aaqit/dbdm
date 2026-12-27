@@ -83,32 +83,28 @@
       }
     }
 
-    async function isAdminUser(){
-      await authReady();
-      const u = auth.currentUser;
-      if (!u || u.isAnonymous) return { admin:false, by:'' };
-      try {
-        const s = await db.ref('users/' + u.uid + '/role').once('value');
-        const role = String(s.val() || '').toLowerCase();
-        return { admin: (role === 'admin' || role === 'accountant'), by: u.email || u.displayName || 'Admin' };
-      } catch(_) { return { admin:false, by:'' }; }
-    }
-
     function normalizeDemand(d, id){
       d = d || {};
       const deliveries = Array.isArray(d.deliveries) ? d.deliveries : Object.values(d.deliveries||{});
       const deliveredQty = deliveries.reduce((a,x)=>a + Number(x.qty||0), 0);
       const demandQty = Number(d.demandQty || d.quantity || 0);
-      const restQty = Math.max(0, demandQty - deliveredQty);
+      const closeQty = Array.isArray(d.closeItems)
+        ? d.closeItems.reduce((a,x)=>a + Number(x.closeQty||0), 0)
+        : Number(d.closeQtyTotal||0);
+      const restQty = Math.max(0, demandQty - deliveredQty - closeQty);
       let status = 'PENDING';
-      if (demandQty > 0 && deliveredQty >= demandQty) status = 'COMPLETED';
-      else if (deliveredQty > 0) status = 'PARTIAL';
+      if (demandQty > 0 && (deliveredQty + closeQty) >= demandQty) status = 'COMPLETED';
+      else if ((deliveredQty + closeQty) > 0) status = 'PARTIAL';
       if (d.closedManually) status = 'CLOSED';
-      return Object.assign({id: d.id || id}, d, {deliveries, deliveredQty, demandQty, restQty, status});
+      return Object.assign({id: d.id || id}, d, {deliveries, deliveredQty, demandQty, closeQtyTotal: closeQty, restQty, status});
     }
 
     function renderDemand(d, viewerRemark, adminInfo){
       const items = Array.isArray(d.items) && d.items.length ? d.items : [{itemType:d.itemType||'-', itemName:d.itemName||'-', demandQty:d.demandQty||0}];
+      const closedByItem = {};
+      (d.closeItems||[]).forEach((x)=>{ closedByItem[x.itemName] = (closedByItem[x.itemName]||0) + Number(x.closeQty||0); });
+      const deliveredByItem = {};
+      (d.deliveries||[]).forEach((x)=>{ const name=x.itemName||d.itemName||''; deliveredByItem[name]=(deliveredByItem[name]||0)+Number(x.qty||0); });
       const deliveries = (d.deliveries||[]).slice().sort((a,b)=>String(a.deliveryDate||a.date||'').localeCompare(String(b.deliveryDate||b.date||'')));
       const statusCls = 's-' + esc(d.status);
       const deliveryBills = deliveries.filter((x) => x.billUrl);
@@ -120,21 +116,13 @@
           + deliveryBills.map((x) => '<div class="row" style="margin-top:8px"><span class="pill">'+esc(x.attachName||'Bill attachment')+'</span><a class="btn secondary" href="'+esc(x.billUrl)+'" target="_blank" rel="noopener">Download / Open</a></div>').join('')
         : '<div class="empty">Bill attach nahi hai.</div>';
       const vrText = (viewerRemark && viewerRemark.text) ? viewerRemark.text : '';
-      const arText = (viewerRemark && viewerRemark.adminReply) ? viewerRemark.adminReply : '';
       const viewerBox = '<div>'
         + '<div class="section-title" style="font-size:14px">Viewer Remark</div>'
         + (vrText
           ? '<div class="ok" style="margin:0"><b>'+esc(viewerRemark.text)+'</b><div class="muted" style="margin-top:4px;font-size:12px">'+(viewerRemark.by?esc(viewerRemark.by)+' · ':'')+fmtDate(viewerRemark.at)+'</div></div>'
           : '<div class="muted" style="font-size:13px">Abhi viewer ne koi remark nahi likha.</div>')
         + '</div>';
-      const replyBox = adminInfo && adminInfo.admin
-        ? '<div><div class="section-title" style="font-size:14px">&#128172; Admin Reply (viewer remark ke samne)</div>'
-          + '<textarea id="admin-reply" placeholder="Admin jawab likhein...">'+esc(arText)+'</textarea>'
-          + '<div class="spacer"></div><div class="row"><button class="btn" id="btn-save-reply">Save Admin Reply</button><span id="reply-msg" class="muted"></span></div></div>'
-        : (arText
-          ? '<div><div class="section-title" style="font-size:14px">&#128172; Admin Reply</div><div class="ok" style="margin:0"><b>'+esc(arText)+'</b><div class="muted" style="margin-top:4px;font-size:12px">'+(viewerRemark.adminReplyBy?esc(viewerRemark.adminReplyBy)+' · ':'')+fmtDate(viewerRemark.adminReplyAt)+'</div></div></div>'
-          : '<div><div class="section-title" style="font-size:14px">&#128172; Admin Reply</div><div class="muted" style="font-size:13px">Admin ne abhi jawab nahi diya.</div></div>');
-      const remarkBlock = '<div class="reply-grid" style="margin-bottom:12px">' + viewerBox + replyBox + '</div>';
+      const remarkBlock = '<div class="reply-grid" style="margin-bottom:12px">' + viewerBox + '</div>';
       $('result').innerHTML = ''
         + '<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start">'
         + '<div><div class="muted" style="font-size:12px;font-weight:700;text-transform:uppercase">Demand Details</div>'
@@ -145,6 +133,7 @@
         + '<div class="grid" style="margin-bottom:14px">'
         + '<div class="kpi"><div class="l">Demand Qty</div><div class="v">'+num(d.demandQty)+'</div></div>'
         + '<div class="kpi"><div class="l">Dispatched</div><div class="v" style="color:var(--primary)">'+num(d.deliveredQty)+'</div></div>'
+        + '<div class="kpi"><div class="l">Closed Qty</div><div class="v" style="color:var(--warn)">'+num(d.closeQtyTotal||0)+'</div></div>'
         + '<div class="kpi"><div class="l">Remaining</div><div class="v" style="color:'+(d.restQty>0?'var(--warn)':'var(--ok)')+'">'+num(d.restQty)+'</div></div>'
         + '<div class="kpi"><div class="l">Bill</div><div class="v" style="font-size:16px">'+(d.hasBill ? '<span style="color:var(--ok)">Attached</span>' : '<span style="color:var(--muted)">No Bill</span>')+'</div><div class="muted" style="font-size:12px;margin-top:4px">'+esc(d.invoiceNo||'')+'</div></div>'
         + '</div>'
@@ -161,8 +150,8 @@
           ? '<tr><th>Close Items / Qty</th><td>'+d.closeItems.map((x)=>esc(x.itemName)+' ('+num(x.closeQty)+')').join(', ')+'</td></tr>'
           : '')
         + '</tbody></table></div>'
-        + '<div class="card"><div class="section-title">Items</div><table><thead><tr><th>#</th><th>Item Type</th><th>Item Name</th><th>Qty</th></tr></thead><tbody>'
-        + items.map((it,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(it.itemType||'-')+'</td><td>'+esc(it.itemName||'-')+'</td><td>'+num(it.demandQty||0)+'</td></tr>').join('')
+        + '<div class="card"><div class="section-title">Items</div><table><thead><tr><th>#</th><th>Item Type</th><th>Item Name</th><th>Demand Qty</th><th>Dispatched</th><th>Closed</th><th>Remaining</th></tr></thead><tbody>'
+        + items.map((it,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(it.itemType||'-')+'</td><td>'+esc(it.itemName||'-')+'</td><td>'+num(it.demandQty||0)+'</td><td>'+num(deliveredByItem[it.itemName]||0)+'</td><td>'+num(closedByItem[it.itemName]||0)+'</td><td>'+num(Math.max(0,Number(it.demandQty||0)-(deliveredByItem[it.itemName]||0)-(closedByItem[it.itemName]||0)))+'</td></tr>').join('')
         + '</tbody></table></div>'
         + '<div class="card"><div class="section-title">Dispatch / Delivery History</div>'
         + (deliveries.length
@@ -172,8 +161,8 @@
           : '<div class="empty">Abhi tak koi dispatch entry nahi hai.</div>')
         + '</div>'
         + '<div class="card"><div class="section-title">Bill / Dispatch Proof</div>'+billHtml+'</div>'
-        + '<div class="card"><div class="section-title">Viewer Remark & Admin Reply</div>'
-        + '<div class="muted" style="margin-bottom:8px">Viewer remark likh sakta hai; Admin uske samne reply likh sakta hai. Dono save ho kar dono taraf dikhenge.</div>'
+        + '<div class="card"><div class="section-title">Viewer Remark</div>'
+        + '<div class="muted" style="margin-bottom:8px">Public viewer remark. Admin reply public tracking page par nahi dikhega.</div>'
         + remarkBlock
         + '<div style="border-top:1px solid var(--line);padding-top:12px">'
         + '<div class="muted" style="margin-bottom:6px;font-size:13px">Viewer / public remark:</div>'
@@ -182,35 +171,6 @@
         + '</div></div>';
 
       $('btn-save-remark').onclick = saveRemark;
-      if (adminInfo && adminInfo.admin) $('btn-save-reply').onclick = saveAdminReply;
-    }
-
-    async function saveAdminReply(){
-      if(!current) return;
-      const reply = $('admin-reply').value.trim();
-      $('reply-msg').textContent = 'Saving...';
-      try {
-        await ensureAuth();
-        const s = await db.ref('demandViewerRemarks/' + current.id).once('value').catch(() => ({ val: () => null }));
-        const old = s.val() || {};
-        const now = new Date().toISOString();
-        const payload = Object.assign({}, old, {
-          text: old.text || '',
-          at: old.at || now,
-          by: old.by || 'Viewer',
-          demandId: current.id,
-          adminReply: reply,
-          adminReplyAt: reply ? now : '',
-          adminReplyBy: reply ? (auth.currentUser && (auth.currentUser.email || 'Admin')) || 'Admin' : ''
-        });
-        await db.ref('demandViewerRemarks/' + current.id).set(payload);
-        const ai = await isAdminUser();
-        renderDemand(current, payload, ai);
-        if ($('reply-msg')) $('reply-msg').innerHTML = '<span style="color:#166534">Admin reply save ho gaya.</span>';
-      } catch(e) {
-        console.error(e);
-        $('reply-msg').innerHTML = '<span style="color:#b91c1c">Save nahi hua: '+esc(e.message||e)+'</span>';
-      }
     }
 
     async function saveRemark(){
@@ -224,7 +184,7 @@
         const old = s.val() || {};
         const payload = Object.assign({}, old, { text, at: new Date().toISOString(), by: old.by || 'Viewer', demandId: current.id });
         await db.ref('demandViewerRemarks/' + current.id).set(payload);
-        renderDemand(current, payload, await isAdminUser());
+        renderDemand(current, payload, { admin:false });
         if ($('remark-msg')) $('remark-msg').innerHTML = '<span style="color:#166534">Remark save ho gaya.</span>';
       } catch(e) {
         console.error(e);
@@ -255,10 +215,9 @@
         if(!snap.exists()){ setMsg('Demand nahi mila. Demand number check karein.', 'err'); return; }
         const d = normalizeDemand(snap.val(), id);
         current = d;
-        const adminInfo = await isAdminUser();
         let viewerRemark = null;
         try { const r = await db.ref('demandViewerRemarks/' + d.id).get(); viewerRemark = r.exists() ? r.val() : null; } catch(_){ viewerRemark = null; }
-        renderDemand(d, viewerRemark, adminInfo);
+        renderDemand(d, viewerRemark, { admin:false });
         setMsg('Demand mil gaya.', 'ok');
         $('btn-copy').style.display = '';
         const url = new URL(location.href);
