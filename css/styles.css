@@ -5,14 +5,14 @@
 
 :root {
   /* Brand Palette — Dignified Emerald Teal */
-  --primary: #0f766e;
-  --primary-hover: #0d625b;
-  --primary-light: #e6f6f4;
-  --primary-soft: rgba(15, 118, 110, 0.12);
-  --primary-text: #0f766e;
+  --primary: #087f6b;
+  --primary-hover: #066858;
+  --primary-light: #e7f7f3;
+  --primary-soft: rgba(8, 127, 107, 0.12);
+  --primary-text: #087f6b;
 
   /* Neutral Surfaces (Light) */
-  --bg: #f3f5f7;
+  --bg: #f4f7f6;
   --surface: #ffffff;
   --surface-alt: #f8fafc;
   --surface-hover: #f1f5f9;
@@ -53,12 +53,12 @@
   --sidebar-width: 262px;
 
   /* Shadows & Radii */
-  --radius-sm: 8px;
-  --radius: 12px;
-  --radius-lg: 16px;
+  --radius-sm: 9px;
+  --radius: 14px;
+  --radius-lg: 20px;
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-  --shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
-  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.16);
+  --shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
+  --shadow-lg: 0 24px 64px rgba(15, 23, 42, 0.18);
 
   /* Fonts */
   --font: "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", Roboto, Helvetica, Arial, sans-serif;
@@ -143,12 +143,14 @@ button {
   left: 0;
   bottom: 0;
   width: var(--sidebar-width);
-  background: linear-gradient(180deg, var(--sidebar-bg) 0%, #092121 100%);
+  background:
+    radial-gradient(circle at 20% 0%, rgba(45, 212, 191, 0.16), transparent 34%),
+    linear-gradient(180deg, var(--sidebar-bg) 0%, #081b1c 100%);
   color: var(--sidebar-text);
   display: flex;
   flex-direction: column;
   z-index: 40;
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
   transition: transform 0.25s ease;
 }
 
@@ -164,12 +166,12 @@ button {
   width: 40px;
   height: 40px;
   border-radius: 11px;
-  background: linear-gradient(135deg, #14b8a6 0%, #0f766e 100%);
+  background: linear-gradient(135deg, #2dd4bf 0%, #087f6b 100%);
   color: #ffffff;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  box-shadow: 0 4px 12px rgba(20, 184, 166, 0.3);
+  box-shadow: 0 8px 20px rgba(20, 184, 166, 0.32);
 }
 
 .brand-logo svg {
@@ -222,7 +224,7 @@ button {
   width: 100%;
   padding: 10px 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 12px;
   background: transparent;
   color: var(--sidebar-text);
   text-align: left;
@@ -244,10 +246,10 @@ button {
 }
 
 .nav-item.active {
-  background: rgba(20, 184, 166, 0.18);
+  background: linear-gradient(90deg, rgba(20, 184, 166, 0.22), rgba(20, 184, 166, 0.08));
   color: #5eead4;
   font-weight: 600;
-  box-shadow: inset 3px 0 0 #14b8a6;
+  box-shadow: inset 3px 0 0 #2dd4bf;
 }
 
 .nav-item.active svg {
@@ -332,12 +334,13 @@ button {
   z-index: 30;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  padding: 14px 24px;
+  background: linear-gradient(180deg, var(--surface), var(--surface-alt));
+  padding: 16px 26px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow);
 }
 
 .topbar-left {
@@ -390,9 +393,9 @@ button {
   align-items: center;
   gap: 8px;
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--border);
-  background: var(--surface-alt);
+  background: linear-gradient(180deg, var(--surface-alt), var(--surface));
   color: var(--text-muted);
   font-size: 13px;
   min-width: 190px;
@@ -416,7 +419,8 @@ button {
   padding: 2px 5px;
   border-radius: 5px;
   border: 1px solid var(--border-strong);
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(14px);
   color: var(--text-muted);
 }
 
@@ -461,6 +465,7 @@ button {
 .btn-primary {
   background: var(--primary);
   color: #ffffff;
+  box-shadow: 0 6px 14px rgba(8, 127, 107, 0.22);
 }
 
 .btn-primary:hover {
@@ -620,9 +625,9 @@ button {
 .kpi-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 16px 18px;
-  box-shadow: var(--shadow-sm);
+  border-radius: 24px;
+  padding: 18px 20px;
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.04);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -702,15 +707,15 @@ button {
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .card-header {
-  padding: 15px 18px;
+  padding: 17px 20px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -1055,7 +1060,7 @@ table.data-table tbody tr.row-overdue {
   display: inline-flex;
   background: var(--surface-alt);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 3px;
   gap: 3px;
   flex-wrap: wrap;
@@ -1098,7 +1103,7 @@ table.data-table tbody tr.row-overdue {
 .chart-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 16px;
   margin-top: 10px;
   font-size: 12px;
   color: var(--text-secondary);
@@ -1410,7 +1415,7 @@ table.data-table tbody tr.row-overdue {
 .delivery-row {
   background: var(--surface-alt);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 12px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
@@ -1794,9 +1799,10 @@ table.data-table tbody tr.row-overdue {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: radial-gradient(circle at top left, rgba(20, 184, 166, 0.2), transparent 45%),
-              radial-gradient(circle at bottom right, rgba(15, 118, 110, 0.22), transparent 50%),
-              linear-gradient(145deg, #0b2625 0%, #0e3836 52%, #0a1f20 100%);
+  background:
+    radial-gradient(circle at 18% 12%, rgba(45, 212, 191, 0.26), transparent 36%),
+    radial-gradient(circle at 84% 88%, rgba(14, 165, 233, 0.16), transparent 42%),
+    linear-gradient(145deg, #071819 0%, #0d3331 52%, #07191d 100%);
 }
 
 .login-screen[hidden] {
@@ -1812,16 +1818,16 @@ table.data-table tbody tr.row-overdue {
   max-width: 440px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 18px;
+  border-radius: 24px;
   padding: 30px 28px 26px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
 }
 
 .login-brand {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-bottom: 22px;
+  margin-bottom: 26px;
 }
 
 .login-title {
