@@ -539,6 +539,8 @@ window.DBM = window.DBM || {};
                     <td>
                       <div class="cell-primary">${esc(d.vendor || "—")}</div>
                       ${d.phone ? `<div class="cell-sub">📞 ${esc(d.phone)}</div>` : ""}
+                      ${d.demandBy ? `<div class="cell-sub">Demand By: ${esc(d.demandBy)}</div>` : ""}
+                      ${d.contactPerson ? `<div class="cell-sub">Contact: ${esc(d.contactPerson)}</div>` : ""}
                     </td>
                     <td>
                       <div class="cell-primary">${esc(d.division)}</div>
@@ -624,6 +626,8 @@ window.DBM = window.DBM || {};
           <td>
             <div class="cell-primary">${esc(d.vendor || "Unassigned")}</div>
             <div class="cell-sub" style="font-family:var(--mono)">${esc(d.id)}</div>
+            ${d.demandBy ? `<div class="cell-sub">Demand By: ${esc(d.demandBy)}</div>` : ""}
+            ${d.contactPerson ? `<div class="cell-sub">Contact: ${esc(d.contactPerson)}</div>` : ""}
           </td>
           <td>${esc(d.region.replace(" Region", ""))}</td>
           <td>

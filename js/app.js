@@ -559,6 +559,16 @@
           <input type="text" class="form-input" id="df-remarks" placeholder="Optional order note or reference" value="${esc(existing ? existing.remarks || "" : "")}" />
         </div>
 
+        <div class="form-section-title">Demand By & Contact Person</div>
+        <div class="form-field">
+          <label>Demand By</label>
+          <input type="text" class="form-input" id="df-demand-by" value="${esc(existing ? existing.demandBy || "" : "")}" placeholder="Person / department who requested" />
+        </div>
+        <div class="form-field">
+          <label>Contact Person</label>
+          <input type="text" class="form-input" id="df-contact-person" value="${esc(existing ? existing.contactPerson || "" : "")}" placeholder="Contact person name" />
+        </div>
+
         ${!existing && role === "admin" ? `
           <div class="form-field full">
             <label class="toggle-chip" style="width:fit-content">
@@ -688,6 +698,8 @@
         billingAddress: elBill.value.trim(),
         shippingAddress: elShip.value.trim(),
         remarks: document.getElementById("df-remarks").value.trim(),
+        demandBy: document.getElementById("df-demand-by").value.trim(),
+        contactPerson: document.getElementById("df-contact-person").value.trim(),
         saveToAddressBook: !!(document.getElementById("df-save-addrbook") && document.getElementById("df-save-addrbook").checked)
       };
 
@@ -1350,6 +1362,8 @@
       `Status: ${d.status}`,
       ``,
       `*Vendor:* ${d.vendor}`,
+      d.demandBy ? `*Demand By:* ${d.demandBy}` : "",
+      d.contactPerson ? `*Contact Person:* ${d.contactPerson}` : "",
       `*Item:* ${d.itemName} (${d.itemType})`,
       `*Demand Qty:* ${num(d.demandQty)}`,
       `*Delivered Qty:* ${num(d.deliveredQty)}`,
@@ -1410,7 +1424,7 @@
         <div class="print-box"><h4>Shipping Address</h4>${esc(d.shippingAddress || "—")}</div>
       </div>
       <div class="print-grid">
-        <div class="print-box"><h4>Order Details</h4>Vendor: <strong>${esc(d.vendor)}</strong>\nRegion: ${esc(d.region)}\nState: ${esc(d.state)}\nDivision: <strong>${esc(d.division)}</strong></div>
+        <div class="print-box"><h4>Order Details</h4>Vendor: <strong>${esc(d.vendor)}</strong>\nRegion: ${esc(d.region)}\nState: ${esc(d.state)}\nDivision: <strong>${esc(d.division)}</strong>\nDemand By: <strong>${esc(d.demandBy || "—")}</strong>\nContact Person: <strong>${esc(d.contactPerson || "—")}</strong></div>
         <div class="print-box"><h4>Summary</h4>Priority: ${esc(d.priority || "Normal")}\nDescription / Note / Remark: ${esc(descriptionText)}\nClose Remark: ${esc(d.closeRemark || "—")}\nTotal Demand: <strong>${num(d.demandQty)}</strong></div>
       </div>
       <table class="print-table">
@@ -1438,10 +1452,10 @@
         <div style="text-align:right"><span>Records: <strong>${items.length}</strong></span><br/><span>Rest Qty: <strong>${num(sumRest)}</strong></span></div>
       </div>
       <table class="print-table">
-        <thead><tr><th>ID</th><th>Date</th><th>Vendor</th><th>Division</th><th>Item</th><th class="num">Demand</th><th class="num">Sent</th><th class="num">Rest</th><th>Status</th></tr></thead>
+        <thead><tr><th>ID</th><th>Date</th><th>Vendor</th><th>Demand By</th><th>Contact Person</th><th>Division</th><th>Item</th><th class="num">Demand</th><th class="num">Sent</th><th class="num">Rest</th><th>Status</th></tr></thead>
         <tbody>
-          ${items.map((d) => `<tr><td>${esc(d.id)}</td><td>${esc(d.demandDate)}</td><td>${esc(d.vendor)}</td><td>${esc(d.division)}</td><td>${esc(d.itemName)}</td><td class="num">${num(d.demandQty)}</td><td class="num">${num(d.deliveredQty)}</td><td class="num">${num(d.restQty)}</td><td>${esc(d.status)}</td></tr>`).join("")}
-          <tr><td colspan="5"><strong>TOTAL</strong></td><td class="num"><strong>${num(sumDem)}</strong></td><td class="num"><strong>${num(sumDel)}</strong></td><td class="num"><strong>${num(sumRest)}</strong></td><td></td></tr>
+          ${items.map((d) => `<tr><td>${esc(d.id)}</td><td>${esc(d.demandDate)}</td><td>${esc(d.vendor)}</td><td>${esc(d.demandBy || "—")}</td><td>${esc(d.contactPerson || "—")}</td><td>${esc(d.division)}</td><td>${esc(d.itemName)}</td><td class="num">${num(d.demandQty)}</td><td class="num">${num(d.deliveredQty)}</td><td class="num">${num(d.restQty)}</td><td>${esc(d.status)}</td></tr>`).join("")}
+          <tr><td colspan="7"><strong>TOTAL</strong></td><td class="num"><strong>${num(sumDem)}</strong></td><td class="num"><strong>${num(sumDel)}</strong></td><td class="num"><strong>${num(sumRest)}</strong></td><td></td></tr>
         </tbody>
       </table>
     `;

@@ -308,6 +308,8 @@ window.DBM = window.DBM || {};
           division: String(body.division).trim(),
           billingAddress: String(body.billingAddress || "").trim(),
           shippingAddress: String(body.shippingAddress || "").trim(),
+          demandBy: String(body.demandBy || "").trim(),
+          contactPerson: String(body.contactPerson || "").trim(),
           itemType: primary.itemType,
           itemName: items.length > 1 ? (primary.itemName + " +" + (items.length - 1) + " more") : primary.itemName,
           demandQty: qty,
@@ -397,6 +399,8 @@ window.DBM = window.DBM || {};
             priority: body.priority || existing.priority,
             billingAddress: body.billingAddress != null ? String(body.billingAddress).trim() : existing.billingAddress,
             shippingAddress: body.shippingAddress != null ? String(body.shippingAddress).trim() : existing.shippingAddress,
+            demandBy: body.demandBy != null ? String(body.demandBy).trim() : existing.demandBy,
+            contactPerson: body.contactPerson != null ? String(body.contactPerson).trim() : existing.contactPerson,
             remarks: body.remarks != null ? String(body.remarks).trim() : existing.remarks,
             updatedAt: new Date().toISOString()
           });
@@ -410,6 +414,8 @@ window.DBM = window.DBM || {};
           const updated = Object.assign({}, existing, {
             billingAddress: body.billingAddress != null ? String(body.billingAddress).trim() : existing.billingAddress,
             shippingAddress: body.shippingAddress != null ? String(body.shippingAddress).trim() : existing.shippingAddress,
+            demandBy: body.demandBy != null ? String(body.demandBy).trim() : existing.demandBy,
+            contactPerson: body.contactPerson != null ? String(body.contactPerson).trim() : existing.contactPerson,
             remarks: body.remarks != null ? String(body.remarks).trim() : existing.remarks,
             updatedAt: new Date().toISOString()
           });
@@ -447,6 +453,8 @@ window.DBM = window.DBM || {};
             priority: body.priority || existing.priority,
             billingAddress: body.billingAddress != null ? String(body.billingAddress).trim() : existing.billingAddress,
             shippingAddress: body.shippingAddress != null ? String(body.shippingAddress).trim() : existing.shippingAddress,
+            demandBy: body.demandBy != null ? String(body.demandBy).trim() : existing.demandBy,
+            contactPerson: body.contactPerson != null ? String(body.contactPerson).trim() : existing.contactPerson,
             remarks: body.remarks != null ? String(body.remarks).trim() : existing.remarks,
             updatedAt: new Date().toISOString()
           });
