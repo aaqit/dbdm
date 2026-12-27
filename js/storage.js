@@ -340,7 +340,7 @@ window.DBM = window.DBM || {};
           await db.ref("notifications/" + notificationId).set(notification);
           Store.state.notifications = [notification].concat(Store.state.notifications || []);
         } catch (e) {
-          notificationWarning = "Demand created, but approval notification failed: " + (e.message || e);
+          notificationWarning = "Demand created successfully. Approval notification could not be saved; publish latest Firebase rules.";
         }
 
         if (body.saveToAddressBook && (record.billingAddress || record.shippingAddress)) {
