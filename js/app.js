@@ -420,13 +420,9 @@
       if (extraItem) return toast(`${extraItem.itemName} demand item nahi hai.`, "warn");
       const missingItem = items.find((x) => x.closeQty > 0 && !requestedByItem[x.itemName]);
       if (missingItem) return toast(`${missingItem.itemName} ki close qty daalein.`, "warn");
-      const invalidItem = items.find((it) => (requestedByItem[it.itemName] || 0) > Number(it.demandQty || 0));
-      if (invalidItem) {
-        return toast(`${invalidItem.itemName} close qty demand qty (${num(invalidItem.demandQty)}) se zyada hai.`, "warn");
-      }
       const closeTotal = closeItems.reduce((a, x) => a + x.closeQty, 0);
-      if (closeTotal > d.demandQty) {
-        return toast(`Close qty total (${num(closeTotal)}) demand qty (${num(d.demandQty)}) se zyada hai.`, "warn");
+      if (closeTotal + d.deliveredQty > d.demandQty) {
+        return toast(`Delivered + close qty (${num(closeTotal + d.deliveredQty)}) demand qty (${num(d.demandQty)}) se zyada hai.`, "warn");
       }
       try {
         await API.request("PUT", "/api/demands/" + encodeURIComponent(id) + "/close", { closed: true, remark, closeItems });
@@ -741,10 +737,21 @@
       ? d.items
       : [{ itemType: d.itemType, itemName: d.itemName, demandQty: d.demandQty }];
     const firstDelivery = draft[0] || {};
+    let billMode = demandItems.length > 1 ? "shared" : "separate";
+    if (draft.length > 1 && draft.every((row) => (
+      row.billDate === firstDelivery.billDate
+      && row.billNo === firstDelivery.billNo
+      && row.transportLr === firstDelivery.transportLr
+    )) && draft.every((row) => row.billUrl === firstDelivery.billUrl)) {
+      billMode = "shared";
+    }
     const sharedBill = {
       billDate: firstDelivery.billDate || Utils.todayISO(),
       billNo: firstDelivery.billNo || "",
-      transportLr: firstDelivery.transportLr || ""
+      transportLr: firstDelivery.transportLr || "",
+      billUrl: firstDelivery.billUrl || "",
+      billStoragePath: firstDelivery.billStoragePath || "",
+      attachName: firstDelivery.attachName || ""
     };
 
     function itemDeliveredQty(itemName) {
@@ -756,11 +763,6 @@
       }, 0);
     }
 
-    function itemDemandQty(itemName) {
-      const item = demandItems.find((x) => x.itemName === itemName);
-      return item ? Math.max(0, Number(item.demandQty) || 0) : 0;
-    }
-
     function paint() {
       if (demandItems.length === 1) {
         draft.forEach((row) => {
@@ -768,13 +770,13 @@
         });
       }
       const delivered = draft.reduce((a, x) => a + Math.max(0, Number(x.qty) || 0), 0);
-      const rest = Math.max(0, d.demandQty - delivered);
-      const over = delivered > d.demandQty;
+      const closedQty = Math.max(0, Number(d.closeQtyTotal) || 0);
+      const rest = Math.max(0, d.demandQty - delivered - closedQty);
+      const over = delivered + closedQty > d.demandQty;
 
       const items = demandItems;
       const itemsHtml = items.map((it) => {
-        const remaining = Math.max(0, Number(it.demandQty || 0) - itemDeliveredQty(it.itemName));
-        return '<span class="badge badge-info" style="margin:2px 4px 2px 0">'+esc(it.itemName)+' ('+esc(it.itemType)+') • Remaining '+num(remaining)+'</span>';
+        return '<span class="badge badge-info" style="margin:2px 4px 2px 0">'+esc(it.itemName)+' ('+esc(it.itemType)+') • Demand '+num(it.demandQty)+'</span>';
       }).join('');
       const bodyHtml = `
         <div class="delivery-summary-strip">
@@ -789,7 +791,15 @@
           <div style="margin-top:6px"><span style="font-weight:600;color:var(--text)">Items:</span> ${itemsHtml}</div>
         </div>
 
-        <div class="delivery-bill-strip" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt)">
+        <div class="delivery-bill-strip" style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--surface-alt)">
+          <div class="form-field" style="margin:0">
+            <label>Bill Mode</label>
+            <select class="form-select bill-mode">
+              <option value="shared" ${billMode === "shared" ? "selected" : ""}>One bill for multiple items</option>
+              <option value="separate" ${billMode === "separate" ? "selected" : ""}>Separate bill / LR per split</option>
+            </select>
+          </div>
+          ${billMode === "shared" ? `
           <div class="form-field" style="margin:0">
             <label>Bill Date</label>
             <input type="date" class="form-input shared-bill" data-field="billDate" value="${esc(sharedBill.billDate)}" />
@@ -802,6 +812,13 @@
             <label>Transport / LR No.</label>
             <input type="text" class="form-input shared-bill" data-field="transportLr" placeholder="One LR for all items" value="${esc(sharedBill.transportLr)}" />
           </div>
+          <div class="form-field" style="margin:0">
+            <label>Shared Bill Attachment</label>
+            ${sharedBill.attachName && sharedBill.billUrl ? `<div style="margin-bottom:6px"><a href="${esc(sharedBill.billUrl)}" target="_blank" rel="noopener">📎 ${esc(sharedBill.attachName)}</a></div>` : ""}
+            <input type="file" class="form-input shared-bill-file" accept="image/*,application/pdf" />
+            ${sharedBill.attachName ? `<button type="button" class="btn btn-xs btn-soft shared-bill-rm">Remove</button>` : ""}
+          </div>
+          ` : ""}
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap">
@@ -822,12 +839,25 @@
                     <span style="width:18px;height:18px;margin-right:7px;color:var(--primary-text)">${Views.ICONS.box}</span>
                     ${esc(row.itemName || "Item missing")}
                   </div>
-                  <span class="form-hint">Remaining: ${num(Math.max(0, itemDemandQty(row.itemName) - itemDeliveredQty(row.itemName)))}</span>
                 </div>
                 <div class="form-field">
                   <label>Delivery Date ${!row.deliveryDate ? `<span style="color:var(--warn)">(Recommended!)</span>` : ""}</label>
                   <input type="date" class="form-input del-f" data-field="deliveryDate" value="${esc(row.deliveryDate || "")}" />
                 </div>
+                ${billMode === "separate" ? `
+                  <div class="form-field">
+                    <label>Bill Date</label>
+                    <input type="date" class="form-input del-f" data-field="billDate" value="${esc(row.billDate || "")}" />
+                  </div>
+                  <div class="form-field">
+                    <label>Bill / Invoice No.</label>
+                    <input type="text" class="form-input del-f" data-field="billNo" value="${esc(row.billNo || "")}" />
+                  </div>
+                  <div class="form-field">
+                    <label>Transport / LR No.</label>
+                    <input type="text" class="form-input del-f" data-field="transportLr" value="${esc(row.transportLr || "")}" />
+                  </div>
+                ` : ""}
                 <div class="form-field">
                   <label>Qty Delivered <span class="req">*</span></label>
                   <input type="number" min="1" class="form-input del-f" data-field="qty" value="${esc(row.qty || "")}" />
@@ -837,17 +867,16 @@
                   <label>Remarks</label>
                   <input type="text" class="form-input del-f" data-field="remarks" placeholder="Receiver / notes" value="${esc(row.remarks || "")}" />
                 </div>
-                <div class="form-field" style="grid-column: span 4">
+                ${billMode === "separate" ? `<div class="form-field" style="grid-column: span 4">
                   <label>Bill Attachment ${row.attachName ? `<span class="badge badge-success" style="margin-left:4px">Attached</span>` : ""}</label>
                   ${row.attachName && row.billUrl ? `
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
                       <a href="${esc(row.billUrl)}" target="_blank" rel="noopener" style="font-size:12px;font-weight:600;color:var(--primary-text);text-decoration:underline">📎 ${esc(row.attachName)}</a>
                       <button type="button" class="btn btn-xs btn-soft del-bill-rm" data-idx="${idx}">Remove</button>
-                    </div>
-                  ` : ""}
+                    </div>` : ""}
                   <input type="file" class="form-input del-bill" data-idx="${idx}" accept="image/*,application/pdf" />
                   <span class="form-hint">Bill ki photo ya PDF attach karein.</span>
-                </div>
+                </div>` : ""}
               </div>
             `).join("")}
         </div>
@@ -862,6 +891,18 @@
         size: "lg"
       });
 
+      document.querySelectorAll(".bill-mode").forEach((sel) => {
+        sel.addEventListener("change", () => {
+          billMode = sel.value;
+          if (billMode === "shared" && draft[0]) {
+            sharedBill.billDate = draft[0].billDate || sharedBill.billDate;
+            sharedBill.billNo = draft[0].billNo || "";
+            sharedBill.transportLr = draft[0].transportLr || "";
+          }
+          paint();
+        });
+      });
+
       document.querySelectorAll(".del-f").forEach((inp) => {
         inp.addEventListener("input", () => {
           const i = Number(inp.closest(".delivery-row").dataset.idx);
@@ -869,14 +910,47 @@
           draft[i][f] = f === "qty" ? Number(inp.value) || 0 : inp.value;
         });
 
-        document.querySelectorAll(".shared-bill").forEach((inp) => {
-          inp.addEventListener("input", () => {
-            sharedBill[inp.dataset.field] = inp.value;
-          });
-        });
         if (inp.dataset.field === "qty" || inp.dataset.field === "deliveryDate") {
           inp.addEventListener("change", paint);
         }
+      });
+
+      document.querySelectorAll(".shared-bill").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          sharedBill[inp.dataset.field] = inp.value;
+        });
+      });
+
+      document.querySelectorAll(".shared-bill-file").forEach((inp) => {
+        inp.addEventListener("change", () => {
+          const file = inp.files && inp.files[0];
+          if (!file) return;
+          if (file.size > 2 * 1024 * 1024) {
+            inp.value = "";
+            return toast("Bill file 2 MB se badi nahi ho sakti.", "warn");
+          }
+          if (!/^image\/|^application\/pdf$/.test(file.type)) {
+            inp.value = "";
+            return toast("Sirf image ya PDF bill allowed hai.", "warn");
+          }
+          sharedBill._billFile = file;
+          sharedBill._removeBillPath = sharedBill.billStoragePath || "";
+          sharedBill.attachName = file.name;
+          sharedBill.billUrl = "";
+          paint();
+          toast("Shared bill ready for upload: " + file.name, "info");
+        });
+      });
+
+      document.querySelectorAll(".shared-bill-rm").forEach((btn) => {
+        btn.onclick = () => {
+          sharedBill._removeBillPath = sharedBill.billStoragePath || "";
+          sharedBill.billUrl = "";
+          sharedBill.billStoragePath = "";
+          sharedBill.attachName = "";
+          sharedBill._billFile = null;
+          paint();
+        };
       });
 
       document.querySelectorAll(".del-rm").forEach((btn) => {
@@ -978,9 +1052,11 @@
           if (!row.itemName || !demandItems.some((x) => x.itemName === row.itemName)) {
             return toast("Har dispatch row me item select karein.", "warn");
           }
-          row.billDate = sharedBill.billDate;
-          row.billNo = sharedBill.billNo;
-          row.transportLr = sharedBill.transportLr;
+          if (billMode === "shared") {
+            row.billDate = sharedBill.billDate;
+            row.billNo = sharedBill.billNo;
+            row.transportLr = sharedBill.transportLr;
+          }
         }
         const totalDel = cleaned.reduce((a, x) => a + (Number(x.qty) || 0), 0);
         if (totalDel > d.demandQty) {
@@ -990,7 +1066,23 @@
           for (const path of removedBillPaths) {
             await deleteBillFile(path);
           }
+          if (billMode === "shared" && sharedBill._billFile) {
+            const uploaded = await uploadBillFile(d.id, "shared-bill", sharedBill._billFile);
+            sharedBill.billUrl = uploaded.url;
+            sharedBill.billStoragePath = uploaded.path;
+            sharedBill.attachName = sharedBill._billFile.name;
+            if (sharedBill._removeBillPath && sharedBill._removeBillPath !== uploaded.path) {
+              await deleteBillFile(sharedBill._removeBillPath);
+            }
+          } else if (billMode === "shared" && sharedBill._removeBillPath) {
+            await deleteBillFile(sharedBill._removeBillPath);
+          }
           for (const row of cleaned) {
+            if (billMode === "shared") {
+              row.billUrl = sharedBill.billUrl || "";
+              row.billStoragePath = sharedBill.billStoragePath || "";
+              row.attachName = sharedBill.attachName || "";
+            }
             if (row._billFile) {
               const uploaded = await uploadBillFile(d.id, row.id || "DEL-" + Date.now(), row._billFile);
               row.billUrl = uploaded.url;

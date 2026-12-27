@@ -12,15 +12,17 @@ window.DBM = window.DBM || {};
     const deliveries = Array.isArray(d.deliveries) ? d.deliveries : [];
     const demandQty = Math.max(0, Number(d.demandQty) || 0);
     const deliveredQty = deliveries.reduce((acc, del) => acc + Math.max(0, Number(del.qty) || 0), 0);
-    const restQty = Math.max(0, demandQty - deliveredQty);
-    const overQty = deliveredQty > demandQty ? deliveredQty - demandQty : 0;
+    const closeQtyTotal = Math.max(0, Number(d.closeQtyTotal || 0));
+    const fulfilledQty = deliveredQty + closeQtyTotal;
+    const restQty = Math.max(0, demandQty - fulfilledQty);
+    const overQty = fulfilledQty > demandQty ? fulfilledQty - demandQty : 0;
     const locked = d.locked === true;
     const hasBill = deliveries.some((x) => !!(x.billUrl || x.attachName));
 
     let status = "PENDING";
-    if (demandQty > 0 && deliveredQty >= demandQty) {
+    if (demandQty > 0 && fulfilledQty >= demandQty) {
       status = "COMPLETED";
-    } else if (deliveredQty > 0 && deliveredQty < demandQty) {
+    } else if (fulfilledQty > 0 && fulfilledQty < demandQty) {
       status = "PARTIAL";
     }
     const closedManually = d.closedManually === true;
@@ -53,7 +55,7 @@ window.DBM = window.DBM || {};
     }
 
     const isOverdue = status !== "COMPLETED" && agingDays !== null && agingDays > threshold;
-    const completionPct = demandQty > 0 ? Math.min(100, Math.round((deliveredQty / demandQty) * 100)) : 0;
+    const completionPct = demandQty > 0 ? Math.min(100, Math.round((fulfilledQty / demandQty) * 100)) : 0;
 
     return Object.assign({}, d, {
       demandQty,
@@ -65,7 +67,7 @@ window.DBM = window.DBM || {};
       closedManually,
       closeRemark,
       closeItems: Array.isArray(d.closeItems) ? d.closeItems : [],
-      closeQtyTotal: Number(d.closeQtyTotal || 0),
+      closeQtyTotal,
       status,
       deliveries,
       firstBillDate,

@@ -577,20 +577,14 @@ window.DBM = window.DBM || {};
           const demandItems = Array.isArray(existing.items) && existing.items.length
             ? existing.items
             : [{ itemType: existing.itemType, itemName: existing.itemName, demandQty: existing.demandQty }];
-          const closeByItem = {};
-          closeItems.forEach((x) => {
-            closeByItem[x.itemName] = (closeByItem[x.itemName] || 0) + x.closeQty;
-          });
           const demandItemNames = demandItems.map((x) => x.itemName);
           const extraItem = closeItems.find((x) => !demandItemNames.includes(x.itemName));
           if (extraItem) throw new Error(`${extraItem.itemName} demand item nahi hai.`);
-          const invalid = demandItems.find((item) => {
-            return (closeByItem[item.itemName] || 0) > (Number(item.demandQty) || 0);
-          });
-          if (invalid) throw new Error(`${invalid.itemName} close qty demand qty se zyada hai.`);
           const closeTotal = closeItems.reduce((a, x) => a + x.closeQty, 0);
-          if (closeTotal > (Number(existing.demandQty) || 0)) {
-            throw new Error(`Close qty total (${closeTotal}) demand qty se zyada hai.`);
+          const deliveredTotal = (Array.isArray(existing.deliveries) ? existing.deliveries : [])
+            .reduce((a, x) => a + (Number(x.qty) || 0), 0);
+          if (closeTotal + deliveredTotal > (Number(existing.demandQty) || 0)) {
+            throw new Error(`Delivered + close qty (${closeTotal + deliveredTotal}) demand qty se zyada hai.`);
           }
         }
         const now = new Date().toISOString();
